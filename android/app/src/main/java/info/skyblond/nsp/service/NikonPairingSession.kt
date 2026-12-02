@@ -98,6 +98,9 @@ class NikonPairingSession(
     private val _discoveredCameras = MutableStateFlow<List<DiscoveredCamera>>(emptyList())
     val discoveredCameras: StateFlow<List<DiscoveredCamera>> = _discoveredCameras.asStateFlow()
 
+    private val _currentCameraName = MutableStateFlow<String?>(null)
+    val currentCameraName: StateFlow<String?> = _currentCameraName.asStateFlow()
+
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult?) {
             result ?: return
@@ -278,6 +281,7 @@ class NikonPairingSession(
         scope.launch {
             Log.d(TAG, "selectDiscoveredCamera: ${camera.name} [${camera.address}]")
             stopScan()
+            _currentCameraName.value = camera.name
             pairingMode = PairingMode.NEW
             savedCamera = null
             reconnectRetryCount = 0
@@ -330,6 +334,7 @@ class NikonPairingSession(
     fun connectToSavedCamera(camera: PairedCamera) {
         scope.launch {
             Log.d(TAG, "connectToSavedCamera: ${camera.name} [${camera.address}]")
+            _currentCameraName.value = camera.name
             pairingMode = PairingMode.RECONNECT
             savedCamera = camera
             adoptedDeviceId = null
@@ -377,6 +382,7 @@ class NikonPairingSession(
                 host.updateState(ConnectionState.Error(context.getString(R.string.error_snapbridge_not_installed)))
                 return@launch
             }
+            _currentCameraName.value = camera.name
             autoExtractCamera = camera
             autoExtractActive = true
             autoExtractQueue.clear()
@@ -648,6 +654,7 @@ class NikonPairingSession(
         reconnectScanCallback = null
         stopClassicDiscovery()
         stopScan()
+        _currentCameraName.value = null
         bleManager?.disconnect()
         bleManager?.close()
         bleManager = null

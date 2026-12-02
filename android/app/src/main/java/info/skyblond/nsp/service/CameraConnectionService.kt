@@ -63,8 +63,8 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
-    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 10)
-    val events: MutableSharedFlow<String> = _events
+    private val _events = MutableSharedFlow<LogEntry>(extraBufferCapacity = 10)
+    val events: MutableSharedFlow<LogEntry> = _events
 
     private val _gpsState = MutableStateFlow(GpsState())
     val gpsState: StateFlow<GpsState> = _gpsState.asStateFlow()
@@ -77,6 +77,9 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
     val discoveredCameras: StateFlow<List<DiscoveredCamera>>
         get() = pairingSession.discoveredCameras
+
+    val currentCameraName: StateFlow<String?>
+        get() = pairingSession.currentCameraName
 
     private val locationListener = object : LocationListener {
         override fun onLocationChanged(location: Location) {
@@ -233,6 +236,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
                 latitude = location.latitude,
                 longitude = location.longitude,
                 accuracyMeters = location.accuracy,
+                altitudeMeters = if (location.hasAltitude()) location.altitude.toFloat() else it.altitudeMeters,
                 lastFixTime = System.currentTimeMillis()
             )
         }
@@ -432,7 +436,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     }
 
     private fun logEvent(message: String) {
-        _events.tryEmit(message)
+        _events.tryEmit(LogEntry(System.currentTimeMillis(), message))
     }
 
     inner class LocalBinder : Binder() {

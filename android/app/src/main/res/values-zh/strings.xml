@@ -37,23 +37,30 @@
     <!-- Main screen -->
     <string name="btn_pair_new_camera">配对新相机</string>
     <string name="btn_connect_saved">连接已保存相机</string>
-    <string name="btn_send_gps">发送 GNSS</string>
-    <string name="btn_send_gps_now">立即发送 GNSS</string>
-    <string name="status_label">状态：%1$s</string>
-    <string name="status_service_running">服务运行中：%1$s</string>
-    <string name="gps_label">GNSS：</string>
+    <string name="btn_send_gps_now">立即发送GNSS坐标</string>
     <string name="gps_off_auto_start">未开启（连接相机后自动定位）</string>
     <string name="gps_locating">正在定位...</string>
-    <string name="gps_sent_at">"  |  已发送 %1$s"</string>
-    <string name="events_title">最近事件：</string>
-    <string name="events_empty">暂无事件</string>
+    <string name="events_title">日志</string>
+    <string name="events_empty">暂无日志</string>
     <string name="cd_more">更多</string>
     <string name="cd_back">返回</string>
-    <string name="battery_exempt">电池优化：已豁免（后台运行正常）</string>
-    <string name="battery_not_exempt">电池优化：未豁免 - 点击设置，允许后台运行</string>
+    <string name="battery_exempt">电池优化：已允许后台运行</string>
+    <string name="battery_not_exempt">电池优化：未允许，点此设置</string>
+    <string name="section_my_camera">我的相机</string>
+    <string name="section_gnss_position">GNSS 定位</string>
+    <string name="camera_none_selected">未选择相机</string>
+    <string name="gps_fix_acquired">位置已获取</string>
+    <string name="label_latitude">纬度</string>
+    <string name="label_longitude">经度</string>
+    <string name="label_accuracy">精度</string>
+    <string name="label_altitude">海拔</string>
+    <string name="label_last_sent">上次发送</string>
+    <string name="section_send">发送</string>
+    <string name="cd_select_camera">选择相机</string>
+    <string name="cd_open_logs">查看日志</string>
 
     <!-- Advanced settings -->
-    <string name="menu_advanced_settings_hint">高级设置（一般无需更改）</string>
+    <string name="menu_advanced_settings_hint">高级设置</string>
     <string name="advanced_settings_title">高级设置</string>
     <string name="advanced_settings_description">以下设置一般无需更改；仅在切换 SnapBridge 设备或重新提取标识后需要调整。</string>
     <string name="spoof_name_label">相机端设备名（伪装名，可留空）</string>

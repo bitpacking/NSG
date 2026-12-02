@@ -15,6 +15,7 @@ import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.service.CameraConnectionService
 import info.skyblond.nsp.service.GpsState
 import info.skyblond.nsp.service.ConnectionState
+import info.skyblond.nsp.service.LogEntry
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -38,13 +39,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             val localBinder = binder as? CameraConnectionService.LocalBinder ?: return
             service = localBinder.service
-            _uiState.update { it.copy(serviceBound = true) }
             collectServiceData()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
-            _uiState.update { it.copy(serviceBound = false) }
             serviceJobs.forEach { it.cancel() }
             serviceJobs.clear()
         }
@@ -100,14 +99,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .launchIn(viewModelScope)
             .also { serviceJobs.add(it) }
 
+        svc.currentCameraName
+            .onEach { name -> _uiState.update { it.copy(currentCameraName = name) } }
+            .launchIn(viewModelScope)
+            .also { serviceJobs.add(it) }
+
         svc.gpsState
             .onEach { gps -> _uiState.update { it.copy(gpsState = gps) } }
             .launchIn(viewModelScope)
             .also { serviceJobs.add(it) }
         svc.events
-            .onEach { message ->
+            .onEach { entry ->
                 _uiState.update { state ->
-                    val events = (listOf(message) + state.lastEvents).take(100)
+                    val events = (listOf(entry) + state.lastEvents).take(100)
                     state.copy(lastEvents = events)
                 }
             }
@@ -176,14 +180,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     data class UiState(
-        val serviceBound: Boolean = false,
         val connectionState: ConnectionState = ConnectionState.Idle,
+        val currentCameraName: String? = null,
         val discoveredCameras: List<DiscoveredCamera> = emptyList(),
         val savedCameras: List<PairedCamera> = emptyList(),
         val showDiscoveredDialog: Boolean = false,
         val showSavedDialog: Boolean = false,
         val defaultCameraName: String? = null,
-        val lastEvents: List<String> = emptyList(),
+        val lastEvents: List<LogEntry> = emptyList(),
         val gpsState: GpsState = GpsState()
     )
 }

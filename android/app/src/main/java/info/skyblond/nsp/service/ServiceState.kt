@@ -33,6 +33,12 @@ data class GpsState(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val accuracyMeters: Float? = null,
+    val altitudeMeters: Float? = null,
     val lastFixTime: Long? = null,
     val lastSentTime: Long? = null
+)
+
+data class LogEntry(
+    val timestamp: Long,
+    val message: String
 )

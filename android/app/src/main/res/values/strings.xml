@@ -39,23 +39,30 @@
     <!-- Main screen -->
     <string name="btn_pair_new_camera">Pair New Camera</string>
     <string name="btn_connect_saved">Connect Saved</string>
-    <string name="btn_send_gps">Send GNSS</string>
-    <string name="btn_send_gps_now">Send GNSS Now</string>
-    <string name="status_label">Status: %1$s</string>
-    <string name="status_service_running">Service running: %1$s</string>
-    <string name="gps_label">"GNSS: "</string>
+    <string name="btn_send_gps_now">Send GNSS Coordinates Now</string>
     <string name="gps_off_auto_start">Off (auto-starts after connecting)</string>
     <string name="gps_locating">Locating...</string>
-    <string name="gps_sent_at">"  |  sent %1$s"</string>
-    <string name="events_title">Recent events:</string>
-    <string name="events_empty">No events</string>
+    <string name="events_title">Logs</string>
+    <string name="events_empty">No logs</string>
     <string name="cd_more">More</string>
     <string name="cd_back">Back</string>
-    <string name="battery_exempt">Battery optimization: exempt (runs in background)</string>
-    <string name="battery_not_exempt">Battery optimization: not exempt - tap to allow background running</string>
+    <string name="battery_exempt">Battery optimization: allowed to run in background</string>
+    <string name="battery_not_exempt">Battery optimization: not allowed - tap to set</string>
+    <string name="section_my_camera">My Camera</string>
+    <string name="section_gnss_position">GNSS Position</string>
+    <string name="camera_none_selected">No camera selected</string>
+    <string name="gps_fix_acquired">Location acquired</string>
+    <string name="label_latitude">Latitude</string>
+    <string name="label_longitude">Longitude</string>
+    <string name="label_accuracy">Accuracy</string>
+    <string name="label_altitude">Altitude</string>
+    <string name="label_last_sent">Last sent</string>
+    <string name="section_send">Send</string>
+    <string name="cd_select_camera">Select camera</string>
+    <string name="cd_open_logs">Open logs</string>
 
     <!-- Advanced settings -->
-    <string name="menu_advanced_settings_hint">Advanced settings (no changes needed)</string>
+    <string name="menu_advanced_settings_hint">Advanced settings</string>
     <string name="advanced_settings_title">Advanced Settings</string>
     <string name="advanced_settings_description">These are usually fine as-is; only adjust after switching SnapBridge devices or re-extracting the ID.</string>
     <string name="spoof_name_label">Camera-side device name (optional)</string>

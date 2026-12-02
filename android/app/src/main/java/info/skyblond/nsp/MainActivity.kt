@@ -11,10 +11,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,14 +28,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -39,12 +46,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -52,24 +54,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.ConnectionState
+import info.skyblond.nsp.service.GpsState
+import info.skyblond.nsp.service.LogEntry
+import info.skyblond.nsp.ui.BluetoothEnableGate
 import info.skyblond.nsp.ui.DiscoveredCameraDialog
 import info.skyblond.nsp.ui.MainViewModel
 import info.skyblond.nsp.ui.PermissionHandler
 import info.skyblond.nsp.ui.RequiredPermissions
-import info.skyblond.nsp.ui.BluetoothEnableGate
 import info.skyblond.nsp.ui.SavedCameraDialog
+import info.skyblond.nsp.ui.formatAccuracy
+import info.skyblond.nsp.ui.formatAltitude
+import info.skyblond.nsp.ui.formatLatitude
+import info.skyblond.nsp.ui.formatLongitude
+import info.skyblond.nsp.ui.formatTime
 import info.skyblond.nsp.ui.theme.NikonSmartGPSTheme
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -115,6 +123,7 @@ private fun MainScreen(viewModel: MainViewModel) {
     var spoofName by remember { mutableStateOf(settingsRepo.spoofControllerName() ?: "") }
     var fixedDeviceId by remember { mutableStateOf(settingsRepo.fixedDeviceIdRaw() ?: "") }
     var showAdvancedSettingsPage by remember { mutableStateOf(false) }
+    var showLogsPage by remember { mutableStateOf(false) }
     val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     val batteryExempt = powerManager.isIgnoringBatteryOptimizations(context.packageName)
     val onBatteryClick = {
@@ -164,9 +173,10 @@ private fun MainScreen(viewModel: MainViewModel) {
         uiState.connectionState is ConnectionState.Bonding
     val pairingButtonsEnabled = !connected && !connectionInProgress
 
-    // BackHandler: the system back key returns from the advanced-settings page to the main screen
-    BackHandler(enabled = showAdvancedSettingsPage) {
+    // BackHandler: the system back key returns from a sub-page to the main screen
+    BackHandler(enabled = showAdvancedSettingsPage || showLogsPage) {
         showAdvancedSettingsPage = false
+        showLogsPage = false
     }
 
     if (showAdvancedSettingsPage) {
@@ -180,121 +190,116 @@ private fun MainScreen(viewModel: MainViewModel) {
         return
     }
 
+    if (showLogsPage) {
+        LogsPage(
+            events = uiState.lastEvents,
+            onBack = { showLogsPage = false }
+        )
+        return
+    }
+
+    val titleRow: @Composable () -> Unit = {
+        TitleRow(
+            batteryExempt = batteryExempt,
+            connected = connected,
+            connectionInProgress = connectionInProgress,
+            pairingButtonsEnabled = pairingButtonsEnabled,
+            onPairClicked = { viewModel.onPairClicked() },
+            onConnectClicked = { viewModel.onConnectClicked() },
+            onDisconnectClicked = { viewModel.onDisconnectClicked() },
+            onBatteryClick = onBatteryClick,
+            onOpenLogs = { showLogsPage = true },
+            onOpenAdvanced = { showAdvancedSettingsPage = true }
+        )
+    }
+    val cameraCard: @Composable (Modifier) -> Unit = { modifier ->
+        CameraCard(
+            cameraName = uiState.currentCameraName,
+            connectionState = uiState.connectionState,
+            onSelectCamera = { viewModel.onConnectClicked() },
+            onOpenLogs = { showLogsPage = true },
+            modifier = modifier
+        )
+    }
+    val gnssCard: @Composable (Modifier) -> Unit = { modifier ->
+        GnssCard(
+            gps = uiState.gpsState,
+            modifier = modifier
+        )
+    }
+    val sendCard: @Composable (Modifier) -> Unit = { modifier ->
+        SendCard(
+            gps = uiState.gpsState,
+            sendEnabled = uiState.connectionState is ConnectionState.Ready,
+            onSend = { viewModel.onSendClicked() },
+            modifier = modifier
+        )
+    }
+
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(12.dp)
         ) {
             val isLandscape = maxWidth > maxHeight
             if (isLandscape) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(
+                    titleRow()
+                    Row(
                         modifier = Modifier
-                            .width(230.dp)
-                            .fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .fillMaxWidth()
+                            .weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        StatusSection(uiState = uiState, compact = true)
-                        BatteryButton(batteryExempt = batteryExempt, onClick = onBatteryClick)
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        TitleRow(
-                            onOpenAdvanced = { showAdvancedSettingsPage = true }
-                        )
-                        EventsSection(uiState = uiState, modifier = Modifier.weight(1f))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            ActionButton(
-                                text = stringResource(R.string.btn_pair_new_camera),
-                                enabled = pairingButtonsEnabled,
-                                loading = uiState.connectionState is ConnectionState.Scanning,
-                                onClick = { viewModel.onPairClicked() },
-                                modifier = Modifier.weight(1f)
-                            )
-                            ActionButton(
-                                text = stringResource(R.string.btn_connect_saved),
-                                enabled = pairingButtonsEnabled,
-                                loading = uiState.connectionState is ConnectionState.Connecting ||
-                                    uiState.connectionState is ConnectionState.Discovering ||
-                                    uiState.connectionState is ConnectionState.Pairing ||
-                                    uiState.connectionState is ConnectionState.Bonding,
-                                onClick = { viewModel.onConnectClicked() },
-                                modifier = Modifier.weight(1f)
-                            )
-                            ActionButton(
-                                text = stringResource(R.string.btn_send_gps),
-                                enabled = uiState.connectionState is ConnectionState.Ready,
-                                onClick = { viewModel.onSendClicked() },
-                                modifier = Modifier.weight(1f)
-                            )
-                            ActionButton(
-                                text = stringResource(R.string.action_disconnect),
-                                enabled = connected || connectionInProgress,
-                                onClick = { viewModel.onDisconnectClicked() },
-                                modifier = Modifier.weight(1f)
-                            )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SectionHeader(stringResource(R.string.section_my_camera))
+                            cameraCard(Modifier.fillMaxWidth())
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SectionHeader(stringResource(R.string.section_gnss_position))
+                            gnssCard(Modifier.fillMaxWidth())
+                            SectionHeader(stringResource(R.string.section_send))
+                            sendCard(Modifier.fillMaxWidth())
                         }
                     }
                 }
             } else {
                 Column(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    TitleRow(
-                        onOpenAdvanced = { showAdvancedSettingsPage = true }
-                    )
-                    StatusSection(uiState = uiState)
-                    EventsSection(
-                        uiState = uiState,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 56.dp)
-                    )
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ActionButton(
-                            text = stringResource(R.string.btn_pair_new_camera),
-                            enabled = pairingButtonsEnabled,
-                            loading = uiState.connectionState is ConnectionState.Scanning,
-                            onClick = { viewModel.onPairClicked() },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        ActionButton(
-                            text = stringResource(R.string.btn_connect_saved),
-                            enabled = pairingButtonsEnabled,
-                            loading = uiState.connectionState is ConnectionState.Connecting ||
-                                uiState.connectionState is ConnectionState.Discovering ||
-                                uiState.connectionState is ConnectionState.Pairing ||
-                                uiState.connectionState is ConnectionState.Bonding,
-                            onClick = { viewModel.onConnectClicked() },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        ActionButton(
-                            text = stringResource(R.string.btn_send_gps_now),
-                            enabled = uiState.connectionState is ConnectionState.Ready,
-                            onClick = { viewModel.onSendClicked() },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        ActionButton(
-                            text = stringResource(R.string.action_disconnect),
-                            enabled = connected || connectionInProgress,
-                            onClick = { viewModel.onDisconnectClicked() },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        BatteryButton(batteryExempt = batteryExempt, onClick = onBatteryClick)
-                    }
+                    titleRow()
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SectionHeader(stringResource(R.string.section_my_camera))
+                    cameraCard(Modifier.fillMaxWidth())
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SectionHeader(stringResource(R.string.section_gnss_position))
+                    gnssCard(Modifier.fillMaxWidth())
+                    Spacer(modifier = Modifier.height(8.dp))
+                    SectionHeader(stringResource(R.string.section_send))
+                    sendCard(Modifier.fillMaxWidth())
+                    Spacer(modifier = Modifier.height(12.dp))
                 }
             }
         }
@@ -308,82 +313,98 @@ private fun MainScreen(viewModel: MainViewModel) {
         )
     }
 
-            if (uiState.showSavedDialog) {
-                SavedCameraDialog(
-                    cameras = uiState.savedCameras,
-                    onSelect = { viewModel.onSavedCameraSelected(it) },
-                    onAutoExtract = { viewModel.onAutoExtractClicked(it) },
-                    onSetDefault = { viewModel.onSetDefaultCamera(it) },
-                    onDelete = { viewModel.onDeleteCamera(it) },
-                    defaultCameraName = uiState.defaultCameraName,
-                    onDismiss = { viewModel.onDismissSavedDialog() }
-                )
-            }
-}
-
-@Composable
-private fun StatusSection(uiState: MainViewModel.UiState, compact: Boolean = false) {
-    val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = stringResource(R.string.status_label, uiState.connectionState.label(context)),
-            style = MaterialTheme.typography.bodyLarge
-        )
-        Text(
-            text = stringResource(R.string.status_service_running, uiState.serviceBound),
-            style = MaterialTheme.typography.bodySmall
-        )
-        val gps = uiState.gpsState
-        Text(
-            text = buildString {
-                append(stringResource(R.string.gps_label))
-                when {
-                    !gps.enabled -> append(stringResource(R.string.gps_off_auto_start))
-                    !gps.hasFix -> append(stringResource(R.string.gps_locating))
-                    else -> append(
-                        String.format(
-                            Locale.US,
-                            "%.5f, %.5f +/-%dm",
-                            gps.latitude ?: 0.0,
-                            gps.longitude ?: 0.0,
-                            gps.accuracyMeters?.toInt() ?: 0
-                        )
-                    )
-                }
-                gps.lastSentTime?.let {
-                    append(stringResource(R.string.gps_sent_at, formatTime(it)))
-                }
-            },
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = if (compact) 3 else 2,
-            overflow = TextOverflow.Ellipsis
+    if (uiState.showSavedDialog) {
+        SavedCameraDialog(
+            cameras = uiState.savedCameras,
+            onSelect = { viewModel.onSavedCameraSelected(it) },
+            onAutoExtract = { viewModel.onAutoExtractClicked(it) },
+            onSetDefault = { viewModel.onSetDefaultCamera(it) },
+            onDelete = { viewModel.onDeleteCamera(it) },
+            defaultCameraName = uiState.defaultCameraName,
+            onDismiss = { viewModel.onDismissSavedDialog() }
         )
     }
 }
 
 @Composable
-private fun EventsSection(uiState: MainViewModel.UiState, modifier: Modifier = Modifier) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = stringResource(R.string.events_title),
-            style = MaterialTheme.typography.titleMedium
-        )
-        if (uiState.lastEvents.isEmpty()) {
-            Text(
-                text = stringResource(R.string.events_empty),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.heightIn(min = 48.dp)
-            )
-        } else {
-            LazyColumn(
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 4.dp)
+    )
+}
+
+@Composable
+private fun CameraCard(
+    cameraName: String?,
+    connectionState: ConnectionState,
+    onSelectCamera: () -> Unit,
+    onOpenLogs: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val statusColor = connectionStatusColor(connectionState)
+    val hasCamera = !cameraName.isNullOrBlank()
+    Card(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .clickable(
+                        onClickLabel = stringResource(R.string.cd_select_camera),
+                        role = Role.Button,
+                        onClick = onSelectCamera
+                    )
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
-                items(uiState.lastEvents) { event ->
+                Text(
+                    text = if (hasCamera) cameraName!! else stringResource(R.string.camera_none_selected),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (hasCamera) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(
+                        onClickLabel = stringResource(R.string.cd_open_logs),
+                        role = Role.Button,
+                        onClick = onOpenLogs
+                    )
+                    .padding(horizontal = 20.dp, vertical = 20.dp),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .background(statusColor, CircleShape)
+                    )
                     Text(
-                        text = "• $event",
-                        style = MaterialTheme.typography.bodyMedium
+                        text = connectionState.label(context),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = statusColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -392,7 +413,219 @@ private fun EventsSection(uiState: MainViewModel.UiState, modifier: Modifier = M
 }
 
 @Composable
-private fun TitleRow(onOpenAdvanced: () -> Unit) {
+private fun GnssCard(
+    gps: GpsState,
+    modifier: Modifier = Modifier
+) {
+    val statusColor = if (gps.hasFix) successColor() else MaterialTheme.colorScheme.onSurfaceVariant
+    val statusText = when {
+        !gps.enabled -> stringResource(R.string.gps_off_auto_start)
+        !gps.hasFix -> stringResource(R.string.gps_locating)
+        else -> stringResource(R.string.gps_fix_acquired)
+    }
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.LocationOn,
+                    contentDescription = null,
+                    tint = statusColor,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = statusColor
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ValueRow(
+                    label = stringResource(R.string.label_latitude),
+                    value = formatLatitude(gps.latitude)
+                )
+                ValueRow(
+                    label = stringResource(R.string.label_longitude),
+                    value = formatLongitude(gps.longitude)
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                MetricColumn(
+                    label = stringResource(R.string.label_accuracy),
+                    value = formatAccuracy(gps.accuracyMeters),
+                    modifier = Modifier.weight(1f)
+                )
+                MetricColumn(
+                    label = stringResource(R.string.label_altitude),
+                    value = formatAltitude(gps.altitudeMeters),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SendCard(
+    gps: GpsState,
+    sendEnabled: Boolean,
+    onSend: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.label_last_sent),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = formatTime(gps.lastSentTime),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            Button(
+                onClick = onSend,
+                enabled = sendEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.btn_send_gps_now),
+                    style = MaterialTheme.typography.titleMedium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ValueRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.headlineSmall
+        )
+    }
+}
+
+@Composable
+private fun MetricColumn(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleLarge
+        )
+    }
+}
+
+@Composable
+private fun connectionStatusColor(state: ConnectionState): Color = when (state) {
+    is ConnectionState.Ready -> successColor()
+    is ConnectionState.Error -> MaterialTheme.colorScheme.error
+    is ConnectionState.Busy -> MaterialTheme.colorScheme.primary
+    is ConnectionState.Idle -> MaterialTheme.colorScheme.outline
+    else -> inProgressColor()
+}
+
+@Composable
+private fun successColor(): Color =
+    if (isSystemInDarkTheme()) Color(0xFF81C784) else Color(0xFF2E7D32)
+
+@Composable
+private fun inProgressColor(): Color =
+    if (isSystemInDarkTheme()) Color(0xFFFFB74D) else Color(0xFFB26A00)
+
+@Composable
+private fun LogsPage(events: List<LogEntry>, onBack: () -> Unit) {
+    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(R.string.cd_back)
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.events_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (events.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.events_empty),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    items(events) { event ->
+                        Text(
+                            text = "${formatTime(event.timestamp)}  ${event.message}",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TitleRow(
+    batteryExempt: Boolean,
+    connected: Boolean,
+    connectionInProgress: Boolean,
+    pairingButtonsEnabled: Boolean,
+    onPairClicked: () -> Unit,
+    onConnectClicked: () -> Unit,
+    onDisconnectClicked: () -> Unit,
+    onBatteryClick: () -> Unit,
+    onOpenLogs: () -> Unit,
+    onOpenAdvanced: () -> Unit
+) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -412,10 +645,58 @@ private fun TitleRow(onOpenAdvanced: () -> Unit) {
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 DropdownMenuItem(
+                    text = { Text(stringResource(R.string.btn_pair_new_camera)) },
+                    enabled = pairingButtonsEnabled,
+                    onClick = {
+                        menuOpen = false
+                        onPairClicked()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.btn_connect_saved)) },
+                    enabled = pairingButtonsEnabled,
+                    onClick = {
+                        menuOpen = false
+                        onConnectClicked()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_disconnect)) },
+                    enabled = connected || connectionInProgress,
+                    onClick = {
+                        menuOpen = false
+                        onDisconnectClicked()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.events_title)) },
+                    onClick = {
+                        menuOpen = false
+                        onOpenLogs()
+                    }
+                )
+                DropdownMenuItem(
                     text = { Text(stringResource(R.string.menu_advanced_settings_hint)) },
                     onClick = {
                         menuOpen = false
                         onOpenAdvanced()
+                    }
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(
+                                if (batteryExempt) {
+                                    R.string.battery_exempt
+                                } else {
+                                    R.string.battery_not_exempt
+                                }
+                            )
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        onBatteryClick()
                     }
                 )
             }
@@ -432,14 +713,11 @@ private fun AdvancedSettingsPage(
     onFixedDeviceIdChange: (String) -> Unit,
     onBack: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier
-            .fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
+    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(innerPadding)
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -483,16 +761,16 @@ private fun SpoofNameField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text(stringResource(R.string.spoof_name_label)) },
-            placeholder = { Text(stringResource(R.string.spoof_name_placeholder)) },
-            supportingText = {
-                Text(
-                    stringResource(R.string.spoof_name_support)
-                )
-            },
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(stringResource(R.string.spoof_name_label)) },
+        placeholder = { Text(stringResource(R.string.spoof_name_placeholder)) },
+        supportingText = {
+            Text(
+                stringResource(R.string.spoof_name_support)
+            )
+        },
         singleLine = true,
         modifier = modifier
     )
@@ -504,54 +782,17 @@ private fun FixedDeviceIdField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = { Text(stringResource(R.string.fixed_device_id_label)) },
-            placeholder = { Text(stringResource(R.string.fixed_device_id_placeholder)) },
-            supportingText = {
-                Text(
-                    stringResource(R.string.fixed_device_id_support)
-                )
-            },
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(stringResource(R.string.fixed_device_id_label)) },
+        placeholder = { Text(stringResource(R.string.fixed_device_id_placeholder)) },
+        supportingText = {
+            Text(
+                stringResource(R.string.fixed_device_id_support)
+            )
+        },
         singleLine = true,
         modifier = modifier
     )
 }
-
-@Composable
-private fun ActionButton(
-    text: String,
-    enabled: Boolean,
-    loading: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Button(onClick = onClick, enabled = enabled, modifier = modifier) {
-        if (loading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onPrimary
-            )
-        } else {
-            Text(text)
-        }
-    }
-}
-
-@Composable
-private fun BatteryButton(batteryExempt: Boolean, onClick: () -> Unit) {
-    Button(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(
-            if (batteryExempt) {
-                stringResource(R.string.battery_exempt)
-            } else {
-                stringResource(R.string.battery_not_exempt)
-            }
-        )
-    }
-}
-
-private fun formatTime(epochMillis: Long): String =
-    SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(epochMillis))
