@@ -75,6 +75,10 @@
     <string name="settings_section_device_identity">Device identity</string>
     <string name="chime_manual_only_label">Chime only on manual sends</string>
     <string name="chime_manual_only_support">When off, successful automatic sends (including scheduled ones) also play the sound.</string>
+    <string name="chime_sound_label">Sound</string>
+    <string name="chime_sound_pick">Choose</string>
+    <string name="chime_sound_support">Pick a system notification sound; it plays when a send succeeds.</string>
+    <string name="chime_sound_default">System default</string>
     <string name="auto_send_interval_label">Auto-send interval</string>
     <string name="auto_send_interval_support">While connected, GNSS is fetched and sent at this interval; very short intervals will drain more battery.</string>
     <string name="interval_seconds">%1$d s</string>

@@ -11,6 +11,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioManager
+import android.net.Uri
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Binder
@@ -504,17 +505,27 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         _events.tryEmit(LogEntry(System.currentTimeMillis(), message))
     }
 
-    /** Play the system notification sound on a confirmed write; skipped in silent/vibrate mode. */
+    /** Play the chosen sound on a confirmed write; skipped in silent/vibrate mode. */
     private fun playSendChime() {
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         if (audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+        val ringtone = resolveSendChime() ?: return
         try {
             sendChime?.stop()
-            val ringtone = RingtoneManager.getRingtone(this, Settings.System.DEFAULT_NOTIFICATION_URI)
-            ringtone?.play()
+            ringtone.play()
             sendChime = ringtone
         } catch (_: Exception) {
         }
+    }
+
+    /** The user-selected ringtone, falling back to the system default when unset or unreadable. */
+    private fun resolveSendChime(): Ringtone? {
+        val custom = settingsRepository.chimeSoundUri()?.let { raw ->
+            runCatching { RingtoneManager.getRingtone(this, Uri.parse(raw)) }.getOrNull()
+        }
+        return custom ?: runCatching {
+            RingtoneManager.getRingtone(this, Settings.System.DEFAULT_NOTIFICATION_URI)
+        }.getOrNull()
     }
 
     inner class LocalBinder : Binder() {

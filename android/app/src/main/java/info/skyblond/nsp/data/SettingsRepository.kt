@@ -115,6 +115,16 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_CHIME_MANUAL_ONLY, onlyManual).apply()
     }
 
+    /** Custom send-chime ringtone URI; null means the system default notification sound. */
+    fun chimeSoundUri(): String? =
+        prefs.getString(KEY_CHIME_SOUND_URI, null)?.takeIf { it.isNotBlank() }
+
+    fun setChimeSoundUri(uri: String?) {
+        prefs.edit()
+            .putString(KEY_CHIME_SOUND_URI, uri?.takeIf { it.isNotBlank() })
+            .apply()
+    }
+
     /** Auto-send interval in seconds while connected, clamped to a sane range. */
     fun autoSendIntervalSeconds(): Int =
         prefs.getInt(KEY_AUTO_SEND_INTERVAL, DEFAULT_AUTO_SEND_INTERVAL_SECONDS)
@@ -159,6 +169,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_SPOOF_NAME = "spoof_controller_name"
         private const val KEY_FIXED_DEVICE_ID = "fixed_device_id"
         private const val KEY_CHIME_MANUAL_ONLY = "chime_manual_only"
+        private const val KEY_CHIME_SOUND_URI = "chime_sound_uri"
         private const val KEY_AUTO_SEND_INTERVAL = "auto_send_interval_seconds"
         private const val DEFAULT_AUTO_SEND_INTERVAL_SECONDS = 30
         private const val MIN_AUTO_SEND_INTERVAL_SECONDS = 10

@@ -73,6 +73,10 @@
     <string name="settings_section_device_identity">设备标识</string>
     <string name="chime_manual_only_label">仅在手动发送时提示</string>
     <string name="chime_manual_only_support">关闭时，自动发送（含定时发送）成功后也会播放提示音。</string>
+    <string name="chime_sound_label">提示音</string>
+    <string name="chime_sound_pick">选择</string>
+    <string name="chime_sound_support">从系统提示音中选择；发送成功时播放该声音。</string>
+    <string name="chime_sound_default">系统默认</string>
     <string name="auto_send_interval_label">自动发送间隔</string>
     <string name="auto_send_interval_support">相机连接后按此间隔自动获取定位并发送 GNSS；过小的间隔将耗费更多的电量。</string>
     <string name="interval_seconds">%1$d 秒</string>

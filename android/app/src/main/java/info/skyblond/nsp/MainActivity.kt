@@ -1,15 +1,19 @@
 package info.skyblond.nsp
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,6 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -134,6 +139,46 @@ private fun MainScreen(viewModel: MainViewModel) {
     var chimeManualOnly by remember { mutableStateOf(settingsRepo.chimeManualOnly()) }
     var autoSendIntervalSeconds by remember { mutableStateOf(settingsRepo.autoSendIntervalSeconds()) }
     var scanPauseBatteryPercent by remember { mutableStateOf(settingsRepo.scanPauseBatteryThreshold()) }
+    var chimeSoundUri by remember { mutableStateOf(settingsRepo.chimeSoundUri()) }
+    val chimeSoundName = remember(chimeSoundUri) {
+        val uri = chimeSoundUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            ?: Settings.System.DEFAULT_NOTIFICATION_URI
+        runCatching { RingtoneManager.getRingtone(context, uri)?.getTitle(context) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.chime_sound_default)
+    }
+    val chimePickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            @Suppress("DEPRECATION")
+            val picked = result.data?.getParcelableExtra<Uri>(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+            chimeSoundUri = picked?.toString()
+            settingsRepo.setChimeSoundUri(picked?.toString())
+        }
+    }
+    val onPickChimeSound: () -> Unit = {
+        val intent = Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+            putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_NOTIFICATION)
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+            // Silent is not offered: this row picks which sound plays.
+            putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+            putExtra(
+                RingtoneManager.EXTRA_RINGTONE_EXISTING_URI,
+                chimeSoundUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    ?: Settings.System.DEFAULT_NOTIFICATION_URI
+            )
+            putExtra(
+                RingtoneManager.EXTRA_RINGTONE_DEFAULT_URI,
+                Settings.System.DEFAULT_NOTIFICATION_URI
+            )
+        }
+        try {
+            chimePickerLauncher.launch(intent)
+        } catch (_: Exception) {
+        }
+    }
     var showAdvancedSettingsPage by remember { mutableStateOf(false) }
     var showLogsPage by remember { mutableStateOf(false) }
     val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -202,6 +247,8 @@ private fun MainScreen(viewModel: MainViewModel) {
                 chimeManualOnly = onlyManual
                 settingsRepo.setChimeManualOnly(onlyManual)
             },
+            chimeSoundName = chimeSoundName,
+            onPickChimeSound = onPickChimeSound,
             autoSendIntervalSeconds = autoSendIntervalSeconds,
             onAutoSendIntervalChange = { seconds ->
                 autoSendIntervalSeconds = seconds
@@ -790,6 +837,8 @@ private fun AdvancedSettingsPage(
     onFixedDeviceIdChange: (String) -> Unit,
     chimeManualOnly: Boolean,
     onChimeManualOnlyChange: (Boolean) -> Unit,
+    chimeSoundName: String,
+    onPickChimeSound: () -> Unit,
     autoSendIntervalSeconds: Int,
     onAutoSendIntervalChange: (Int) -> Unit,
     scanPauseBatteryPercent: Int,
@@ -828,9 +877,22 @@ private fun AdvancedSettingsPage(
                     modifier = Modifier.fillMaxWidth()
                 )
                 HorizontalDivider()
+                ChimeSoundRow(
+                    soundName = chimeSoundName,
+                    onPick = onPickChimeSound,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                HorizontalDivider()
                 AutoSendIntervalRow(
                     selectedSeconds = autoSendIntervalSeconds,
                     onSelected = onAutoSendIntervalChange,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            SettingsSectionCard(title = stringResource(R.string.settings_section_scan_battery)) {
+                ScanPauseBatteryRow(
+                    selectedPercent = scanPauseBatteryPercent,
+                    onSelected = onScanPauseBatteryChange,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -852,13 +914,6 @@ private fun AdvancedSettingsPage(
                     )
                     SettingHint(stringResource(R.string.fixed_device_id_support))
                 }
-            }
-            SettingsSectionCard(title = stringResource(R.string.settings_section_scan_battery)) {
-                ScanPauseBatteryRow(
-                    selectedPercent = scanPauseBatteryPercent,
-                    onSelected = onScanPauseBatteryChange,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
     }
@@ -992,6 +1047,36 @@ private fun ChimeSettingRow(
             SettingHint(stringResource(R.string.chime_manual_only_support))
         }
         Switch(checked = manualOnly, onCheckedChange = onManualOnlyChange)
+    }
+}
+
+@Composable
+private fun ChimeSoundRow(
+    soundName: String,
+    onPick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.chime_sound_label),
+                    style = MaterialTheme.typography.bodyLarge
+                )
+                Text(
+                    text = soundName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = onPick) {
+                Text(stringResource(R.string.chime_sound_pick))
+            }
+        }
+        SettingHint(stringResource(R.string.chime_sound_support))
     }
 }
 
