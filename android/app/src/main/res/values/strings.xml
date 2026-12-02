@@ -40,8 +40,8 @@
     <string name="btn_pair_new_camera">Pair New Camera</string>
     <string name="btn_connect_saved">Connect Saved</string>
     <string name="btn_send_gps_now">Send GNSS Coordinates Now</string>
-    <string name="gps_off_auto_start">Off (auto-starts after connecting)</string>
     <string name="gps_locating">Locating...</string>
+    <string name="gps_no_fix">No location yet</string>
     <string name="events_title">Logs</string>
     <string name="events_empty">No logs</string>
     <string name="cd_more">More</string>
@@ -57,9 +57,16 @@
     <string name="label_accuracy">Accuracy</string>
     <string name="label_altitude">Altitude</string>
     <string name="label_last_sent">Last sent</string>
+    <string name="last_send_failed">Send failed</string>
     <string name="section_send">Send</string>
+    <string name="location_age_just_now">just now</string>
+    <string name="location_age_seconds">%1$d s ago</string>
+    <string name="location_age_minutes">%1$d min ago</string>
+    <string name="location_age_hours">%1$d h ago</string>
+    <string name="location_age_days">%1$d d ago</string>
     <string name="cd_select_camera">Select camera</string>
     <string name="cd_open_logs">Open logs</string>
+    <string name="cd_refresh_location">Refresh location</string>
 
     <!-- Advanced settings -->
     <string name="menu_advanced_settings_hint">Advanced settings</string>
@@ -89,7 +96,7 @@
     <!-- Service logs -->
     <string name="log_not_ready_cannot_send_gps">Not ready - cannot send GNSS</string>
     <string name="log_gps_sent_manually">GNSS sent manually</string>
-    <string name="log_no_fix_sending_fallback">No fix yet; sending fallback data</string>
+    <string name="log_gps_send_failed_no_fix">No fix; GNSS not sent</string>
     <string name="log_removed_startup_default">Removed %1$s as the startup default</string>
     <string name="log_set_startup_default">Set %1$s as the startup default</string>
     <string name="log_deleted_camera">Deleted %1$s</string>
@@ -97,7 +104,6 @@
     <string name="log_gps_write_timeout">GNSS write timed out; back to ready</string>
     <string name="log_gps_write_success">GNSS sent</string>
     <string name="log_no_location_source">No location source available</string>
-    <string name="log_location_tracking_enabled">Location tracking enabled (battery saver)</string>
     <string name="log_missing_location_permission">Missing location permission; cannot get GNSS</string>
     <string name="log_multiple_cameras_no_default">Multiple cameras saved with no startup default; skipping auto-connect</string>
     <string name="log_service_reconnect">Service restarted; reconnecting %1$s</string>

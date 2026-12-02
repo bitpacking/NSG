@@ -22,8 +22,10 @@ import info.skyblond.nsp.R
 import info.skyblond.nsp.data.SettingsRepository
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -34,12 +36,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "CameraConnectionService"
 
 /**
  * Foreground service shell: owns the lifecycle, the observable state,
- * and location tracking. All Bluetooth pairing logic lives in
+ * and on-demand location fetches. All Bluetooth pairing logic lives in
  * [NikonPairingSession].
  */
 @SuppressLint("MissingPermission")
@@ -52,12 +58,12 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var pairingSession: NikonPairingSession
 
-    private var keepAliveJob: kotlinx.coroutines.Job? = null
-    private var geoTimeoutJob: kotlinx.coroutines.Job? = null
+    private var keepAliveJob: Job? = null
+    private var geoTimeoutJob: Job? = null
+    private var sendJob: Job? = null
 
-    private var locationManager: LocationManager? = null
-    private var lastLocation: Location? = null
-    private var lastSentLocation: Location? = null
+    private val locationMutex = Mutex()
+
     private var lastSentTime: Long = 0L
 
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
@@ -80,12 +86,6 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
     val currentCameraName: StateFlow<String?>
         get() = pairingSession.currentCameraName
-
-    private val locationListener = object : LocationListener {
-        override fun onLocationChanged(location: Location) {
-            handleLocation(location)
-        }
-    }
 
     override fun onCreate() {
         super.onCreate()
@@ -122,7 +122,6 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         super.onDestroy()
         pairingSession.dispose()
         keepAliveJob?.cancel()
-        stopLocationUpdates()
         serviceScope.cancel()
     }
 
@@ -145,13 +144,19 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     }
 
     override fun onSessionReady() {
-        startLocationUpdates()
         startKeepAlive()
+        serviceScope.launch {
+            val location = fetchLocation(LOCATION_TIMEOUT_MS)
+            if (location != null && state.value == ConnectionState.Ready) {
+                sendGeo(location)
+            }
+        }
     }
 
     override fun onSessionDisconnected() {
         stopKeepAlive()
-        stopLocationUpdates()
+        // Keep the last fix and last-sent time visible after the camera disconnects.
+        _gpsState.update { it.copy(locating = false) }
     }
 
     // -------------------------------------------------------------------------
@@ -174,27 +179,39 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
             geoTimeoutJob?.cancel()
             updateServiceState(ConnectionState.Idle)
             keepAliveJob?.cancel()
-            stopLocationUpdates()
+            sendJob?.cancel()
+            _gpsState.update { it.copy(locating = false) }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
-    fun sendGeoOnce() {
+    /** Fetch one fresh fix for display; triggered on app foreground and on tapping the status. */
+    fun refreshLocationOnce() {
         serviceScope.launch {
+            if (_gpsState.value.locating) return@launch
+            fetchLocation(LOCATION_TIMEOUT_MS)
+        }
+    }
+
+    fun sendGeoOnce() {
+        if (sendJob?.isActive == true) return
+        sendJob = serviceScope.launch {
             if (state.value != ConnectionState.Ready) {
                 logEvent(getString(R.string.log_not_ready_cannot_send_gps))
                 return@launch
             }
-            val loc = lastLocation
-            if (loc != null) {
-                sendGeo(loc)
+            // Always fetch a fresh fix first; a stale cached fix is not good enough.
+            val location = fetchLocation(LOCATION_TIMEOUT_MS)
+            if (state.value != ConnectionState.Ready) {
+                logEvent(getString(R.string.log_not_ready_cannot_send_gps))
+                return@launch
+            }
+            if (location != null) {
+                sendGeo(location)
                 logEvent(getString(R.string.log_gps_sent_manually))
             } else {
-                val payload = GeoPayloadGenerator.buildFake()
-                pairingSession.writeGeo(payload)
-                updateServiceState(ConnectionState.Busy)
-                logEvent(getString(R.string.log_no_fix_sending_fallback))
+                markSendFailed()
             }
         }
     }
@@ -225,11 +242,10 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     }
 
     // -------------------------------------------------------------------------
-    // Location / GPS
+    // Location / GPS (on-demand)
     // -------------------------------------------------------------------------
 
-    private fun handleLocation(location: Location) {
-        lastLocation = location
+    private fun updateFixState(location: Location) {
         _gpsState.update {
             it.copy(
                 hasFix = true,
@@ -237,20 +253,94 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
                 longitude = location.longitude,
                 accuracyMeters = location.accuracy,
                 altitudeMeters = if (location.hasAltitude()) location.altitude.toFloat() else it.altitudeMeters,
-                lastFixTime = System.currentTimeMillis()
+                lastFixTime = if (location.time > 0) location.time else System.currentTimeMillis()
             )
         }
-        maybeSendGeo(location)
     }
 
-    private fun maybeSendGeo(location: Location) {
-        if (state.value != ConnectionState.Ready) return
-        val now = System.currentTimeMillis()
-        val last = lastSentLocation
-        val distance = if (last != null) location.distanceTo(last) else Float.MAX_VALUE
-        // Skip sending when the position barely moved and we sent recently (low-power).
-        if (last == null || distance > MIN_SEND_DISTANCE_M || now - lastSentTime > MAX_SEND_INTERVAL_MS) {
-            sendGeo(location)
+    @SuppressLint("MissingPermission")
+    private fun latestLastKnownLocation(lm: LocationManager, providers: List<String>): Location? =
+        providers.mapNotNull { provider ->
+            try {
+                lm.getLastKnownLocation(provider)
+            } catch (_: Exception) {
+                null
+            }
+        }.maxByOrNull { it.time }
+
+    /**
+     * Requests a single fresh fix from the first provider that answers. The
+     * caller decides what to do with it; no listener stays registered.
+     */
+    private suspend fun fetchLocation(timeoutMs: Long): Location? {
+        if (!hasLocationPermission()) {
+            logEvent(getString(R.string.log_missing_location_permission))
+            return null
+        }
+        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+        val providers = listOfNotNull(
+            LocationManager.GPS_PROVIDER.takeIf { lm.getProvider(it) != null },
+            LocationManager.NETWORK_PROVIDER.takeIf { lm.getProvider(it) != null }
+        )
+        if (providers.isEmpty()) {
+            logEvent(getString(R.string.log_no_location_source))
+            return null
+        }
+        return locationMutex.withLock {
+            // Show the cached position immediately, with its real age, while the fresh fix is pending.
+            if (!_gpsState.value.hasFix) {
+                latestLastKnownLocation(lm, providers)?.let(::updateFixState)
+            }
+            _gpsState.update { it.copy(locating = true) }
+            val location = try {
+                awaitSingleLocation(lm, providers, timeoutMs)
+            } finally {
+                _gpsState.update { it.copy(locating = false) }
+            }
+            location?.let(::updateFixState)
+            location
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    @Suppress("DEPRECATION")
+    private suspend fun awaitSingleLocation(
+        lm: LocationManager,
+        providers: List<String>,
+        timeoutMs: Long
+    ): Location? {
+        var listener: LocationListener? = null
+        return try {
+            withTimeoutOrNull(timeoutMs) {
+                suspendCancellableCoroutine { continuation ->
+                    val singleListener = object : LocationListener {
+                        override fun onLocationChanged(location: Location) {
+                            if (continuation.isActive) continuation.resume(location)
+                        }
+                    }
+                    listener = singleListener
+                    continuation.invokeOnCancellation {
+                        try {
+                            lm.removeUpdates(singleListener)
+                        } catch (_: Exception) {
+                        }
+                    }
+                    providers.forEach { provider ->
+                        try {
+                            // Deprecated on API 30+, but supported on every API level we target.
+                            lm.requestSingleUpdate(provider, singleListener, Looper.getMainLooper())
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
+        } finally {
+            listener?.let {
+                try {
+                    lm.removeUpdates(it)
+                } catch (_: Exception) {
+                }
+            }
         }
     }
 
@@ -262,15 +352,25 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
             altitude = location.altitude,
             timestamp = ZonedDateTime.now(ZoneOffset.UTC)
         )
-        pairingSession.writeGeo(payload)
-        lastSentLocation = location
-        lastSentTime = System.currentTimeMillis()
-        _gpsState.update { it.copy(lastSentTime = lastSentTime) }
-        updateServiceState(ConnectionState.Busy)
+        writeGeoPayload(payload)
         logEvent(getString(R.string.log_gps_sent_coords, location.latitude, location.longitude))
+    }
+
+    /** Record a manual send that was aborted because no fresh fix arrived. */
+    private fun markSendFailed() {
+        _gpsState.update { it.copy(lastSendFailed = true) }
+        logEvent(getString(R.string.log_gps_send_failed_no_fix))
+    }
+
+    private fun writeGeoPayload(payload: ByteArray) {
+        if (state.value != ConnectionState.Ready) return
+        pairingSession.writeGeo(payload)
+        lastSentTime = System.currentTimeMillis()
+        _gpsState.update { it.copy(lastSentTime = lastSentTime, lastSendFailed = false) }
+        updateServiceState(ConnectionState.Busy)
         geoTimeoutJob?.cancel()
         geoTimeoutJob = serviceScope.launch {
-            delay(10_000)
+            delay(WRITE_TIMEOUT_MS)
             if (state.value is ConnectionState.Busy) {
                 updateServiceState(ConnectionState.Ready)
                 logEvent(getString(R.string.log_gps_write_timeout))
@@ -278,73 +378,18 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun startLocationUpdates() {
-        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
-        locationManager = lm
-        val hasGps = lm.getProvider(LocationManager.GPS_PROVIDER) != null
-        val hasNetwork = lm.getProvider(LocationManager.NETWORK_PROVIDER) != null
-        if (!hasGps && !hasNetwork) {
-            _gpsState.value = GpsState()
-            logEvent(getString(R.string.log_no_location_source))
-            return
-        }
-
-        _gpsState.update { it.copy(enabled = true) }
-        try {
-            lastLocation = listOf(
-                lastLocation,
-                if (hasNetwork) lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER) else null,
-                if (hasGps) lm.getLastKnownLocation(LocationManager.GPS_PROVIDER) else null)
-                .filterNotNull().filter {
-                    System.currentTimeMillis() - it.time < CACHED_LOCATION_TTL_MS }
-                .minByOrNull { it.accuracy }
-            lastLocation?.let(::sendGeo)
-
-            if (hasGps) {
-                lm.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    GPS_UPDATE_INTERVAL_MS,
-                    GPS_UPDATE_MIN_DISTANCE_M,
-                    locationListener,
-                    Looper.getMainLooper()
-                )
-            }
-            if (hasNetwork) {
-                lm.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER,
-                    NETWORK_UPDATE_INTERVAL_MS,
-                    GPS_UPDATE_MIN_DISTANCE_M,
-                    locationListener,
-                    Looper.getMainLooper()
-                )
-            }
-            logEvent(getString(R.string.log_location_tracking_enabled))
-        } catch (e: SecurityException) {
-            logEvent(getString(R.string.log_missing_location_permission))
-        }
-    }
-
-    private fun stopLocationUpdates() {
-        try {
-            locationManager?.removeUpdates(locationListener)
-        } catch (_: Exception) {
-        }
-        locationManager = null
-        _gpsState.value = GpsState()
-    }
-
     private fun startKeepAlive() {
         stopKeepAlive()
         keepAliveJob = serviceScope.launch {
             while (isActive) {
-                delay(30_000)
-                val loc = lastLocation
-                if (loc != null &&
-                    state.value == ConnectionState.Ready &&
-                    System.currentTimeMillis() - lastSentTime > 25_000
+                delay(KEEP_ALIVE_INTERVAL_MS)
+                if (state.value == ConnectionState.Ready &&
+                    System.currentTimeMillis() - lastSentTime > KEEP_ALIVE_MIN_AGE_MS
                 ) {
-                    sendGeo(loc)
+                    val location = fetchLocation(LOCATION_TIMEOUT_MS)
+                    if (location != null && state.value == ConnectionState.Ready) {
+                        sendGeo(location)
+                    }
                 }
             }
         }
@@ -445,11 +490,9 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     }
 
     companion object {
-        private const val GPS_UPDATE_INTERVAL_MS = 5_000L
-        private const val NETWORK_UPDATE_INTERVAL_MS = 15_000L
-        private const val GPS_UPDATE_MIN_DISTANCE_M = 1f
-        private const val MIN_SEND_DISTANCE_M = 3f
-        private const val MAX_SEND_INTERVAL_MS = 20_000L
-        private const val CACHED_LOCATION_TTL_MS = 15 * 60_000L
+        private const val LOCATION_TIMEOUT_MS = 10_000L
+        private const val WRITE_TIMEOUT_MS = 10_000L
+        private const val KEEP_ALIVE_INTERVAL_MS = 30_000L
+        private const val KEEP_ALIVE_MIN_AGE_MS = 25_000L
     }
 }

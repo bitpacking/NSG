@@ -38,8 +38,8 @@
     <string name="btn_pair_new_camera">配对新相机</string>
     <string name="btn_connect_saved">连接已保存相机</string>
     <string name="btn_send_gps_now">立即发送GNSS坐标</string>
-    <string name="gps_off_auto_start">未开启（连接相机后自动定位）</string>
     <string name="gps_locating">正在定位...</string>
+    <string name="gps_no_fix">尚未获取位置</string>
     <string name="events_title">日志</string>
     <string name="events_empty">暂无日志</string>
     <string name="cd_more">更多</string>
@@ -55,9 +55,16 @@
     <string name="label_accuracy">精度</string>
     <string name="label_altitude">海拔</string>
     <string name="label_last_sent">上次发送</string>
+    <string name="last_send_failed">发送失败</string>
     <string name="section_send">发送</string>
+    <string name="location_age_just_now">刚刚</string>
+    <string name="location_age_seconds">%1$d 秒前</string>
+    <string name="location_age_minutes">%1$d 分钟前</string>
+    <string name="location_age_hours">%1$d 小时前</string>
+    <string name="location_age_days">%1$d 天前</string>
     <string name="cd_select_camera">选择相机</string>
     <string name="cd_open_logs">查看日志</string>
+    <string name="cd_refresh_location">刷新定位</string>
 
     <!-- Advanced settings -->
     <string name="menu_advanced_settings_hint">高级设置</string>
@@ -86,7 +93,7 @@
     <!-- Service logs -->
     <string name="log_not_ready_cannot_send_gps">未就绪 - 无法发送 GNSS</string>
     <string name="log_gps_sent_manually">已手动发送 GNSS</string>
-    <string name="log_no_fix_sending_fallback">暂无定位，发送兜底数据</string>
+    <string name="log_gps_send_failed_no_fix">暂无定位，未发送 GNSS</string>
     <string name="log_removed_startup_default">已取消 %1$s 的启动默认连接</string>
     <string name="log_set_startup_default">已将 %1$s 设为启动时默认连接</string>
     <string name="log_deleted_camera">已删除 %1$s</string>
@@ -94,7 +101,6 @@
     <string name="log_gps_write_timeout">GNSS 写入超时，已恢复就绪</string>
     <string name="log_gps_write_success">GNSS 发送成功</string>
     <string name="log_no_location_source">没有可用的定位源</string>
-    <string name="log_location_tracking_enabled">已开启定位追踪（省电模式）</string>
     <string name="log_missing_location_permission">缺少定位权限，无法获取 GNSS</string>
     <string name="log_multiple_cameras_no_default">已保存多台相机且未设置启动默认连接，跳过自动连接</string>
     <string name="log_service_reconnect">服务重启，正在重连 %1$s</string>

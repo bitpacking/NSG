@@ -28,14 +28,15 @@ sealed class ConnectionState {
 }
 
 data class GpsState(
-    val enabled: Boolean = false,
+    val locating: Boolean = false,
     val hasFix: Boolean = false,
     val latitude: Double? = null,
     val longitude: Double? = null,
     val accuracyMeters: Float? = null,
     val altitudeMeters: Float? = null,
     val lastFixTime: Long? = null,
-    val lastSentTime: Long? = null
+    val lastSentTime: Long? = null,
+    val lastSendFailed: Boolean = false
 )
 
 data class LogEntry(

@@ -40,6 +40,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val localBinder = binder as? CameraConnectionService.LocalBinder ?: return
             service = localBinder.service
             collectServiceData()
+            // Refresh the GNSS card whenever the app enters or returns to the foreground.
+            service?.refreshLocationOnce()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
@@ -130,6 +132,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onSendClicked() {
         service?.sendGeoOnce()
+    }
+
+    fun onRefreshLocationClicked() {
+        service?.refreshLocationOnce()
     }
 
     fun onDisconnectClicked() {

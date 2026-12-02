@@ -43,6 +43,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -68,6 +69,7 @@ import info.skyblond.nsp.service.GpsState
 import info.skyblond.nsp.service.LogEntry
 import info.skyblond.nsp.ui.BluetoothEnableGate
 import info.skyblond.nsp.ui.DiscoveredCameraDialog
+import info.skyblond.nsp.ui.FixAgeUnit
 import info.skyblond.nsp.ui.MainViewModel
 import info.skyblond.nsp.ui.PermissionHandler
 import info.skyblond.nsp.ui.RequiredPermissions
@@ -76,8 +78,10 @@ import info.skyblond.nsp.ui.formatAccuracy
 import info.skyblond.nsp.ui.formatAltitude
 import info.skyblond.nsp.ui.formatLatitude
 import info.skyblond.nsp.ui.formatLongitude
+import info.skyblond.nsp.ui.fixAge
 import info.skyblond.nsp.ui.formatTime
 import info.skyblond.nsp.ui.theme.NikonSmartGPSTheme
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
 
@@ -224,6 +228,7 @@ private fun MainScreen(viewModel: MainViewModel) {
     val gnssCard: @Composable (Modifier) -> Unit = { modifier ->
         GnssCard(
             gps = uiState.gpsState,
+            onRefresh = { viewModel.onRefreshLocationClicked() },
             modifier = modifier
         )
     }
@@ -415,13 +420,14 @@ private fun CameraCard(
 @Composable
 private fun GnssCard(
     gps: GpsState,
+    onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val statusColor = if (gps.hasFix) successColor() else MaterialTheme.colorScheme.onSurfaceVariant
     val statusText = when {
-        !gps.enabled -> stringResource(R.string.gps_off_auto_start)
-        !gps.hasFix -> stringResource(R.string.gps_locating)
-        else -> stringResource(R.string.gps_fix_acquired)
+        gps.hasFix -> stringResource(R.string.gps_fix_acquired)
+        gps.locating -> stringResource(R.string.gps_locating)
+        else -> stringResource(R.string.gps_no_fix)
     }
     Card(modifier = modifier.fillMaxWidth()) {
         Column(
@@ -429,20 +435,36 @@ private fun GnssCard(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = stringResource(R.string.cd_refresh_location),
+                        onClick = onRefresh
+                    ),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = Icons.Filled.LocationOn,
-                    contentDescription = null,
-                    tint = statusColor,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = statusText,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = statusColor
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.LocationOn,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Text(
+                        text = statusText,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = statusColor
+                    )
+                }
+                val fixTime = gps.lastFixTime
+                if (gps.hasFix && fixTime != null) {
+                    FixAgeLabel(fixTime = fixTime)
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 ValueRow(
@@ -471,6 +493,29 @@ private fun GnssCard(
 }
 
 @Composable
+private fun FixAgeLabel(fixTime: Long) {
+    var now by remember(fixTime) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(fixTime) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1_000L)
+        }
+    }
+    val age = fixAge(now, fixTime)
+    Text(
+        text = when (age.unit) {
+            FixAgeUnit.JUST_NOW -> stringResource(R.string.location_age_just_now)
+            FixAgeUnit.SECONDS -> stringResource(R.string.location_age_seconds, age.value)
+            FixAgeUnit.MINUTES -> stringResource(R.string.location_age_minutes, age.value)
+            FixAgeUnit.HOURS -> stringResource(R.string.location_age_hours, age.value)
+            FixAgeUnit.DAYS -> stringResource(R.string.location_age_days, age.value)
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
 private fun SendCard(
     gps: GpsState,
     sendEnabled: Boolean,
@@ -493,8 +538,17 @@ private fun SendCard(
                     modifier = Modifier.weight(1f)
                 )
                 Text(
-                    text = formatTime(gps.lastSentTime),
-                    style = MaterialTheme.typography.bodyMedium
+                    text = if (gps.lastSendFailed) {
+                        stringResource(R.string.last_send_failed)
+                    } else {
+                        formatTime(gps.lastSentTime)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (gps.lastSendFailed) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        LocalContentColor.current
+                    }
                 )
             }
             Button(

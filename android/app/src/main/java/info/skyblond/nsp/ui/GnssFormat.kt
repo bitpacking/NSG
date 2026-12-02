@@ -30,3 +30,18 @@ internal fun formatTime(epochMillis: Long?): String {
     if (epochMillis == null) return UNKNOWN_VALUE
     return SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(epochMillis))
 }
+
+internal enum class FixAgeUnit { JUST_NOW, SECONDS, MINUTES, HOURS, DAYS }
+
+internal data class FixAge(val value: Long, val unit: FixAgeUnit)
+
+internal fun fixAge(nowMillis: Long, fixMillis: Long): FixAge {
+    val ageMillis = (nowMillis - fixMillis).coerceAtLeast(0L)
+    return when {
+        ageMillis < 5_000L -> FixAge(0L, FixAgeUnit.JUST_NOW)
+        ageMillis < 60_000L -> FixAge(ageMillis / 1_000L, FixAgeUnit.SECONDS)
+        ageMillis < 3_600_000L -> FixAge(ageMillis / 60_000L, FixAgeUnit.MINUTES)
+        ageMillis < 86_400_000L -> FixAge(ageMillis / 3_600_000L, FixAgeUnit.HOURS)
+        else -> FixAge(ageMillis / 86_400_000L, FixAgeUnit.DAYS)
+    }
+}
