@@ -69,7 +69,14 @@
     <!-- Advanced settings -->
     <string name="menu_advanced_settings_hint">高级设置</string>
     <string name="advanced_settings_title">高级设置</string>
-    <string name="advanced_settings_description">以下设置一般无需更改；仅在切换 SnapBridge 设备或重新提取标识后需要调整。</string>
+    <string name="settings_section_chime_send">提示与发送</string>
+    <string name="settings_section_device_identity">设备标识</string>
+    <string name="chime_manual_only_label">仅在手动发送时提示</string>
+    <string name="chime_manual_only_support">关闭时，自动发送（含定时发送）成功后也会播放提示音。</string>
+    <string name="auto_send_interval_label">自动发送间隔</string>
+    <string name="auto_send_interval_support">相机连接后按此间隔自动获取定位并发送 GNSS；过小的间隔将耗费更多的电量。</string>
+    <string name="interval_seconds">%1$d 秒</string>
+    <string name="interval_minutes">%1$d 分钟</string>
     <string name="spoof_name_label">相机端设备名（伪装名，可留空）</string>
     <string name="spoof_name_placeholder">默认：nsg-poc</string>
     <string name="spoof_name_support">仅限英文和数字，最长 32 字符；填与 SnapBridge 相同的名字，相机将视为同一设备</string>

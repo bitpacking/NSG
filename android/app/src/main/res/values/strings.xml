@@ -71,7 +71,14 @@
     <!-- Advanced settings -->
     <string name="menu_advanced_settings_hint">Advanced settings</string>
     <string name="advanced_settings_title">Advanced Settings</string>
-    <string name="advanced_settings_description">These are usually fine as-is; only adjust after switching SnapBridge devices or re-extracting the ID.</string>
+    <string name="settings_section_chime_send">Chime &amp; sending</string>
+    <string name="settings_section_device_identity">Device identity</string>
+    <string name="chime_manual_only_label">Chime only on manual sends</string>
+    <string name="chime_manual_only_support">When off, successful automatic sends (including scheduled ones) also play the sound.</string>
+    <string name="auto_send_interval_label">Auto-send interval</string>
+    <string name="auto_send_interval_support">While connected, GNSS is fetched and sent at this interval; very short intervals will drain more battery.</string>
+    <string name="interval_seconds">%1$d s</string>
+    <string name="interval_minutes">%1$d min</string>
     <string name="spoof_name_label">Camera-side device name (optional)</string>
     <string name="spoof_name_placeholder">Default: nsg-poc</string>
     <string name="spoof_name_support">ASCII only, max 32 chars; matching SnapBridge\'s name makes the camera treat this app as the same device</string>

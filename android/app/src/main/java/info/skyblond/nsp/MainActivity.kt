@@ -13,11 +13,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,12 +43,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -126,6 +131,8 @@ private fun MainScreen(viewModel: MainViewModel) {
     val settingsRepo = remember { SettingsRepository(context) }
     var spoofName by remember { mutableStateOf(settingsRepo.spoofControllerName() ?: "") }
     var fixedDeviceId by remember { mutableStateOf(settingsRepo.fixedDeviceIdRaw() ?: "") }
+    var chimeManualOnly by remember { mutableStateOf(settingsRepo.chimeManualOnly()) }
+    var autoSendIntervalSeconds by remember { mutableStateOf(settingsRepo.autoSendIntervalSeconds()) }
     var showAdvancedSettingsPage by remember { mutableStateOf(false) }
     var showLogsPage by remember { mutableStateOf(false) }
     val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -189,6 +196,16 @@ private fun MainScreen(viewModel: MainViewModel) {
             onSpoofNameChange = onSpoofNameChange,
             fixedDeviceId = fixedDeviceId,
             onFixedDeviceIdChange = onFixedDeviceIdChange,
+            chimeManualOnly = chimeManualOnly,
+            onChimeManualOnlyChange = { onlyManual ->
+                chimeManualOnly = onlyManual
+                settingsRepo.setChimeManualOnly(onlyManual)
+            },
+            autoSendIntervalSeconds = autoSendIntervalSeconds,
+            onAutoSendIntervalChange = { seconds ->
+                autoSendIntervalSeconds = seconds
+                settingsRepo.setAutoSendIntervalSeconds(seconds)
+            },
             onBack = { showAdvancedSettingsPage = false }
         )
         return
@@ -758,13 +775,17 @@ private fun TitleRow(
     }
 }
 
-/** Standalone advanced-settings page with the two input fields and a back button. */
+/** Standalone advanced-settings page with grouped cards and a back button. */
 @Composable
 private fun AdvancedSettingsPage(
     spoofName: String,
     onSpoofNameChange: (String) -> Unit,
     fixedDeviceId: String,
     onFixedDeviceIdChange: (String) -> Unit,
+    chimeManualOnly: Boolean,
+    onChimeManualOnlyChange: (Boolean) -> Unit,
+    autoSendIntervalSeconds: Int,
+    onAutoSendIntervalChange: (Int) -> Unit,
     onBack: () -> Unit
 ) {
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -772,6 +793,7 @@ private fun AdvancedSettingsPage(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -791,21 +813,130 @@ private fun AdvancedSettingsPage(
                     modifier = Modifier.weight(1f)
                 )
             }
-            Text(
-                text = stringResource(R.string.advanced_settings_description),
-                style = MaterialTheme.typography.bodySmall
-            )
-            SpoofNameField(
-                value = spoofName,
-                onValueChange = onSpoofNameChange,
-                modifier = Modifier.fillMaxWidth()
-            )
-            FixedDeviceIdField(
-                value = fixedDeviceId,
-                onValueChange = onFixedDeviceIdChange,
-                modifier = Modifier.fillMaxWidth()
-            )
+            SettingsSectionCard(title = stringResource(R.string.settings_section_chime_send)) {
+                ChimeSettingRow(
+                    manualOnly = chimeManualOnly,
+                    onManualOnlyChange = onChimeManualOnlyChange,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                HorizontalDivider()
+                AutoSendIntervalRow(
+                    selectedSeconds = autoSendIntervalSeconds,
+                    onSelected = onAutoSendIntervalChange,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            SettingsSectionCard(title = stringResource(R.string.settings_section_device_identity)) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SpoofNameField(
+                        value = spoofName,
+                        onValueChange = onSpoofNameChange,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    SettingHint(stringResource(R.string.spoof_name_support))
+                }
+                HorizontalDivider()
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    FixedDeviceIdField(
+                        value = fixedDeviceId,
+                        onValueChange = onFixedDeviceIdChange,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    SettingHint(stringResource(R.string.fixed_device_id_support))
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(modifier = modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            content()
+        }
+    }
+}
+
+private val AUTO_SEND_INTERVAL_OPTIONS = listOf(30, 60, 120, 300)
+
+@Composable
+private fun AutoSendIntervalRow(
+    selectedSeconds: Int,
+    onSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.auto_send_interval_label),
+            style = MaterialTheme.typography.bodyLarge
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AUTO_SEND_INTERVAL_OPTIONS.forEach { seconds ->
+                FilterChip(
+                    selected = selectedSeconds == seconds,
+                    onClick = { onSelected(seconds) },
+                    label = {
+                        Text(
+                            if (seconds < 60) {
+                                stringResource(R.string.interval_seconds, seconds)
+                            } else {
+                                stringResource(R.string.interval_minutes, seconds / 60)
+                            }
+                        )
+                    }
+                )
+            }
+        }
+        SettingHint(stringResource(R.string.auto_send_interval_support))
+    }
+}
+
+@Composable
+private fun SettingHint(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun ChimeSettingRow(
+    manualOnly: Boolean,
+    onManualOnlyChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.chime_manual_only_label),
+                style = MaterialTheme.typography.bodyLarge
+            )
+            SettingHint(stringResource(R.string.chime_manual_only_support))
+        }
+        Switch(checked = manualOnly, onCheckedChange = onManualOnlyChange)
     }
 }
 
@@ -820,11 +951,6 @@ private fun SpoofNameField(
         onValueChange = onValueChange,
         label = { Text(stringResource(R.string.spoof_name_label)) },
         placeholder = { Text(stringResource(R.string.spoof_name_placeholder)) },
-        supportingText = {
-            Text(
-                stringResource(R.string.spoof_name_support)
-            )
-        },
         singleLine = true,
         modifier = modifier
     )
@@ -841,11 +967,6 @@ private fun FixedDeviceIdField(
         onValueChange = onValueChange,
         label = { Text(stringResource(R.string.fixed_device_id_label)) },
         placeholder = { Text(stringResource(R.string.fixed_device_id_placeholder)) },
-        supportingText = {
-            Text(
-                stringResource(R.string.fixed_device_id_support)
-            )
-        },
         singleLine = true,
         modifier = modifier
     )

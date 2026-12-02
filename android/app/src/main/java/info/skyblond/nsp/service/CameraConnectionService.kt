@@ -66,6 +66,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     private var geoTimeoutJob: Job? = null
     private var sendJob: Job? = null
     private var sendChime: Ringtone? = null
+    private var pendingManualSend = false
 
     private val locationMutex = Mutex()
 
@@ -166,6 +167,9 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     }
 
     override fun onGeoWriteSuccess() {
+        val manual = pendingManualSend
+        pendingManualSend = false
+        if (settingsRepository.chimeManualOnly() && !manual) return
         playSendChime()
     }
 
@@ -190,6 +194,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
             updateServiceState(ConnectionState.Idle)
             keepAliveJob?.cancel()
             sendJob?.cancel()
+            pendingManualSend = false
             _gpsState.update { it.copy(locating = false) }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -218,7 +223,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
                 return@launch
             }
             if (location != null) {
-                sendGeo(location)
+                sendGeo(location, manual = true)
                 logEvent(getString(R.string.log_gps_sent_manually))
             } else {
                 markSendFailed()
@@ -354,7 +359,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         }
     }
 
-    private fun sendGeo(location: Location) {
+    private fun sendGeo(location: Location, manual: Boolean = false) {
         if (state.value != ConnectionState.Ready) return
         val payload = GeoPayloadGenerator.build(
             latitude = location.latitude,
@@ -362,7 +367,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
             altitude = location.altitude,
             timestamp = ZonedDateTime.now(ZoneOffset.UTC)
         )
-        writeGeoPayload(payload)
+        writeGeoPayload(payload, manual)
         logEvent(getString(R.string.log_gps_sent_coords, location.latitude, location.longitude))
     }
 
@@ -372,8 +377,9 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         logEvent(getString(R.string.log_gps_send_failed_no_fix))
     }
 
-    private fun writeGeoPayload(payload: ByteArray) {
+    private fun writeGeoPayload(payload: ByteArray, manual: Boolean) {
         if (state.value != ConnectionState.Ready) return
+        pendingManualSend = manual
         pairingSession.writeGeo(payload)
         lastSentTime = System.currentTimeMillis()
         _gpsState.update { it.copy(lastSentTime = lastSentTime, lastSendFailed = false) }
@@ -382,6 +388,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         geoTimeoutJob = serviceScope.launch {
             delay(WRITE_TIMEOUT_MS)
             if (state.value is ConnectionState.Busy) {
+                pendingManualSend = false
                 updateServiceState(ConnectionState.Ready)
                 logEvent(getString(R.string.log_gps_write_timeout))
             }
@@ -392,9 +399,12 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         stopKeepAlive()
         keepAliveJob = serviceScope.launch {
             while (isActive) {
-                delay(KEEP_ALIVE_INTERVAL_MS)
+                // Read each cycle so a changed interval applies on the next round.
+                val intervalMs = settingsRepository.autoSendIntervalSeconds() * 1_000L
+                delay(intervalMs)
+                val minAgeMs = (intervalMs - KEEP_ALIVE_MIN_AGE_MARGIN_MS).coerceAtLeast(1_000L)
                 if (state.value == ConnectionState.Ready &&
-                    System.currentTimeMillis() - lastSentTime > KEEP_ALIVE_MIN_AGE_MS
+                    System.currentTimeMillis() - lastSentTime > minAgeMs
                 ) {
                     val location = fetchLocation(LOCATION_TIMEOUT_MS)
                     if (location != null && state.value == ConnectionState.Ready) {
@@ -515,7 +525,6 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     companion object {
         private const val LOCATION_TIMEOUT_MS = 10_000L
         private const val WRITE_TIMEOUT_MS = 10_000L
-        private const val KEEP_ALIVE_INTERVAL_MS = 30_000L
-        private const val KEEP_ALIVE_MIN_AGE_MS = 25_000L
+        private const val KEEP_ALIVE_MIN_AGE_MARGIN_MS = 5_000L
     }
 }
