@@ -10,10 +10,14 @@ import android.content.pm.ServiceInfo
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import info.skyblond.nsp.ble.GeoPayloadGenerator
 import info.skyblond.nsp.data.DiscoveredCamera
@@ -61,6 +65,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     private var keepAliveJob: Job? = null
     private var geoTimeoutJob: Job? = null
     private var sendJob: Job? = null
+    private var sendChime: Ringtone? = null
 
     private val locationMutex = Mutex()
 
@@ -122,6 +127,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         super.onDestroy()
         pairingSession.dispose()
         keepAliveJob?.cancel()
+        sendChime?.stop()
         serviceScope.cancel()
     }
 
@@ -157,6 +163,10 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         stopKeepAlive()
         // Keep the last fix and last-sent time visible after the camera disconnects.
         _gpsState.update { it.copy(locating = false) }
+    }
+
+    override fun onGeoWriteSuccess() {
+        playSendChime()
     }
 
     // -------------------------------------------------------------------------
@@ -482,6 +492,19 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
     private fun logEvent(message: String) {
         _events.tryEmit(LogEntry(System.currentTimeMillis(), message))
+    }
+
+    /** Play the system notification sound on a confirmed write; skipped in silent/vibrate mode. */
+    private fun playSendChime() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        if (audioManager.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+        try {
+            sendChime?.stop()
+            val ringtone = RingtoneManager.getRingtone(this, Settings.System.DEFAULT_NOTIFICATION_URI)
+            ringtone?.play()
+            sendChime = ringtone
+        } catch (_: Exception) {
+        }
     }
 
     inner class LocalBinder : Binder() {

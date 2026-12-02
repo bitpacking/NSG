@@ -58,6 +58,7 @@ class NikonPairingSession(
         fun refreshSavedCameras()
         fun onSessionReady()
         fun onSessionDisconnected()
+        fun onGeoWriteSuccess()
     }
 
     private val pairingEngine = NikonPairingEngine()
@@ -968,6 +969,7 @@ class NikonPairingSession(
             CameraBleManager.GEO_UUID -> {
                 host.updateState(ConnectionState.Ready)
                 host.log(context.getString(R.string.log_gps_write_success))
+                host.onGeoWriteSuccess()
             }
             else -> Unit
         }
