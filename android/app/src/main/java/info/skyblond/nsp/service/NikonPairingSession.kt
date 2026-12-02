@@ -575,7 +575,9 @@ class NikonPairingSession(
             return
         }
         host.updateState(ConnectionState.Connecting)
-        host.log(context.getString(R.string.log_scanning_saved_camera))
+        if (reconnectScanAttempts == 0) {
+            host.log(context.getString(R.string.log_scanning_saved_camera))
+        }
         reconnectScanTimeoutJob?.cancel()
         reconnectScanRetryJob?.cancel()
         reconnectScanCallback?.let { try { bleScanner.stopScan(it) } catch (_: Exception) {} }
@@ -584,6 +586,7 @@ class NikonPairingSession(
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult?) {
                 result ?: return
+                if (reconnectScanCallback !== this) return
 
                 // Check name, we've already filtered for the manufacturer so if it doesn't match this is not our camera
                 val name = result.device.name
@@ -689,13 +692,19 @@ class NikonPairingSession(
                 try { bleScanner.stopScan(callback) } catch (_: Exception) {}
                 reconnectScanCallback = null
                 reconnectScanAttempts++
-                host.log(
-                    context.getString(
-                        R.string.log_reconnect_scan_retry,
-                        RECONNECT_SCAN_RETRY_DELAY_MS / 1000,
-                        reconnectScanAttempts
+                // Log the first miss, then once a minute, so a powered-off camera
+                // does not flood the log buffer.
+                if (reconnectScanAttempts == 1 ||
+                    reconnectScanAttempts % RECONNECT_SCAN_RETRY_LOG_EVERY == 0
+                ) {
+                    host.log(
+                        context.getString(
+                            R.string.log_reconnect_scan_retry,
+                            RECONNECT_SCAN_RETRY_DELAY_MS / 1000,
+                            reconnectScanAttempts
+                        )
                     )
-                )
+                }
                 reconnectScanRetryJob = scope.launch {
                     delay(RECONNECT_SCAN_RETRY_DELAY_MS)
                     if (host.currentState() is ConnectionState.Connecting &&
@@ -1403,5 +1412,6 @@ class NikonPairingSession(
         const val RECONNECT_SCAN_TIMEOUT_MS = 5_000L
         const val RECONNECT_SCAN_RETRY_DELAY_MS = 5_000L
         const val RECONNECT_SCAN_BATTERY_RECHECK_MS = 60_000L
+        const val RECONNECT_SCAN_RETRY_LOG_EVERY = 6
     }
 }
