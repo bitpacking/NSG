@@ -133,6 +133,7 @@ private fun MainScreen(viewModel: MainViewModel) {
     var fixedDeviceId by remember { mutableStateOf(settingsRepo.fixedDeviceIdRaw() ?: "") }
     var chimeManualOnly by remember { mutableStateOf(settingsRepo.chimeManualOnly()) }
     var autoSendIntervalSeconds by remember { mutableStateOf(settingsRepo.autoSendIntervalSeconds()) }
+    var scanPauseBatteryPercent by remember { mutableStateOf(settingsRepo.scanPauseBatteryThreshold()) }
     var showAdvancedSettingsPage by remember { mutableStateOf(false) }
     var showLogsPage by remember { mutableStateOf(false) }
     val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -205,6 +206,11 @@ private fun MainScreen(viewModel: MainViewModel) {
             onAutoSendIntervalChange = { seconds ->
                 autoSendIntervalSeconds = seconds
                 settingsRepo.setAutoSendIntervalSeconds(seconds)
+            },
+            scanPauseBatteryPercent = scanPauseBatteryPercent,
+            onScanPauseBatteryChange = { percent ->
+                scanPauseBatteryPercent = percent
+                settingsRepo.setScanPauseBatteryThreshold(percent)
             },
             onBack = { showAdvancedSettingsPage = false }
         )
@@ -786,6 +792,8 @@ private fun AdvancedSettingsPage(
     onChimeManualOnlyChange: (Boolean) -> Unit,
     autoSendIntervalSeconds: Int,
     onAutoSendIntervalChange: (Int) -> Unit,
+    scanPauseBatteryPercent: Int,
+    onScanPauseBatteryChange: (Int) -> Unit,
     onBack: () -> Unit
 ) {
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -844,6 +852,13 @@ private fun AdvancedSettingsPage(
                     )
                     SettingHint(stringResource(R.string.fixed_device_id_support))
                 }
+            }
+            SettingsSectionCard(title = stringResource(R.string.settings_section_scan_battery)) {
+                ScanPauseBatteryRow(
+                    selectedPercent = scanPauseBatteryPercent,
+                    onSelected = onScanPauseBatteryChange,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }
@@ -907,6 +922,46 @@ private fun AutoSendIntervalRow(
             }
         }
         SettingHint(stringResource(R.string.auto_send_interval_support))
+    }
+}
+
+private val SCAN_PAUSE_BATTERY_OPTIONS = listOf(0, 10, 20, 30)
+
+@Composable
+private fun ScanPauseBatteryRow(
+    selectedPercent: Int,
+    onSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.scan_pause_battery_label),
+            style = MaterialTheme.typography.bodyLarge
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SCAN_PAUSE_BATTERY_OPTIONS.forEach { percent ->
+                FilterChip(
+                    selected = selectedPercent == percent,
+                    onClick = { onSelected(percent) },
+                    label = {
+                        Text(
+                            if (percent == 0) {
+                                stringResource(R.string.scan_pause_battery_off)
+                            } else {
+                                stringResource(R.string.battery_percent, percent)
+                            }
+                        )
+                    }
+                )
+            }
+        }
+        SettingHint(stringResource(R.string.scan_pause_battery_support))
     }
 }
 

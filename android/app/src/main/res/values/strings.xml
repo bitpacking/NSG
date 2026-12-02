@@ -85,6 +85,11 @@
     <string name="fixed_device_id_label">Fixed device ID (optional, 8 or 16 hex)</string>
     <string name="fixed_device_id_placeholder">e.g. 445D4B24 or 445D4B24981064F7; 16 hex = device+nonce</string>
     <string name="fixed_device_id_support">Enter SnapBridge\'s full ID (16 hex = device+nonce) to switch seamlessly; 8 hex fixes only the device ID</string>
+    <string name="settings_section_scan_battery">Scanning &amp; battery</string>
+    <string name="scan_pause_battery_label">Pause scanning below</string>
+    <string name="scan_pause_battery_support">While disconnected, reconnect scanning pauses below this battery level and resumes when charging or back above it.</string>
+    <string name="scan_pause_battery_off">Off</string>
+    <string name="battery_percent">%1$d%%</string>
 
     <!-- Camera dialogs -->
     <string name="dialog_select_camera_to_pair">Select camera to pair</string>
@@ -114,6 +119,7 @@
     <string name="log_missing_location_permission">Missing location permission; cannot get GNSS</string>
     <string name="log_multiple_cameras_no_default">Multiple cameras saved with no startup default; skipping auto-connect</string>
     <string name="log_service_reconnect">Service restarted; reconnecting %1$s</string>
+    <string name="log_reconnect_scan_battery_paused">Battery low; reconnect scanning paused until charging or back above the set level</string>
 
     <!-- Pairing session logs -->
     <string name="log_scan_failed">Scan failed: %1$d</string>

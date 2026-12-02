@@ -90,6 +90,7 @@ class NikonPairingSession(
     private var reconnectScanTimeoutJob: Job? = null
     private var reconnectScanRetryJob: Job? = null
     private var reconnectScanAttempts = 0
+    private var reconnectScanPausedLogged = false
     private var adoptedDeviceId: Long? = null
     private var lastAdvertisedDevice: Long? = null
     private var stage1RetryCount = 0
@@ -345,6 +346,7 @@ class NikonPairingSession(
             adoptedDeviceId = null
             reconnectRetryCount = 0
             reconnectScanAttempts = 0
+            reconnectScanPausedLogged = false
             ensureSpoofName()
             controllerName = camera.controllerName.ifBlank {
                 settings.spoofControllerName() ?: BleHelpers.DEFAULT_CONTROLLER_NAME
@@ -528,8 +530,43 @@ class NikonPairingSession(
         connectCurrentDevice()
     }
 
+    /** True when a threshold is set and the phone is below it while unplugged. */
+    private fun shouldPauseScanForBattery(): Boolean {
+        val threshold = settings.scanPauseBatteryThreshold()
+        if (threshold <= 0) return false
+        if (BatteryStatus.isCharging(context)) return false
+        return BatteryStatus.percent(context) in 0 until threshold
+    }
+
+    /**
+     * Skips the scan cycle while the battery is low: keeps the connection state and
+     * re-checks after a cooldown instead of waking the radio every few seconds.
+     */
+    private fun startBatteryPausedRetry(camera: PairedCamera) {
+        host.updateState(ConnectionState.Connecting)
+        if (!reconnectScanPausedLogged) {
+            reconnectScanPausedLogged = true
+            host.log(context.getString(R.string.log_reconnect_scan_battery_paused))
+        }
+        reconnectScanTimeoutJob?.cancel()
+        reconnectScanRetryJob?.cancel()
+        reconnectScanRetryJob = scope.launch {
+            delay(RECONNECT_SCAN_BATTERY_RECHECK_MS)
+            if (host.currentState() is ConnectionState.Connecting &&
+                savedCamera?.address == camera.address
+            ) {
+                startReconnectScan(camera)
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun startReconnectScan(camera: PairedCamera) {
+        if (shouldPauseScanForBattery()) {
+            startBatteryPausedRetry(camera)
+            return
+        }
+        reconnectScanPausedLogged = false
         val bleScanner = scanner
         if (bleScanner == null) {
             Log.e(TAG, "BluetoothLeScanner is null, cannot start reconnect scan")
@@ -690,6 +727,7 @@ class NikonPairingSession(
         reconnectScanTimeoutJob?.cancel()
         reconnectScanRetryJob?.cancel()
         reconnectScanAttempts = 0
+        reconnectScanPausedLogged = false
         reconnectScanCallback?.let { try { scanner?.stopScan(it) } catch (_: Exception) {} }
         reconnectScanCallback = null
         stopClassicDiscovery()
@@ -1364,5 +1402,6 @@ class NikonPairingSession(
         const val MAX_CLASSIC_RETRIES = 3
         const val RECONNECT_SCAN_TIMEOUT_MS = 5_000L
         const val RECONNECT_SCAN_RETRY_DELAY_MS = 5_000L
+        const val RECONNECT_SCAN_BATTERY_RECHECK_MS = 60_000L
     }
 }
