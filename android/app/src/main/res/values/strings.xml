@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- App -->
-    <string name="app_name">Nikon Smart GPS</string>
+    <string name="app_name">Nikon Smart GNSS</string>
+    <!-- Fixed in-app title; intentionally not translated in values-zh so it always reads this. -->
+    <string name="app_title" translatable="false">Nikon Smart GNSS</string>
 
     <!-- Common actions -->
     <string name="action_cancel">Cancel</string>
@@ -37,11 +39,11 @@
     <!-- Main screen -->
     <string name="btn_pair_new_camera">Pair New Camera</string>
     <string name="btn_connect_saved">Connect Saved</string>
-    <string name="btn_send_gps">Send GPS</string>
-    <string name="btn_send_gps_now">Send GPS Now</string>
+    <string name="btn_send_gps">Send GNSS</string>
+    <string name="btn_send_gps_now">Send GNSS Now</string>
     <string name="status_label">Status: %1$s</string>
     <string name="status_service_running">Service running: %1$s</string>
-    <string name="gps_label">"GPS: "</string>
+    <string name="gps_label">"GNSS: "</string>
     <string name="gps_off_auto_start">Off (auto-starts after connecting)</string>
     <string name="gps_locating">Locating...</string>
     <string name="gps_sent_at">"  |  sent %1$s"</string>
@@ -78,18 +80,18 @@
     </plurals>
 
     <!-- Service logs -->
-    <string name="log_not_ready_cannot_send_gps">Not ready - cannot send GPS</string>
-    <string name="log_gps_sent_manually">GPS sent manually</string>
+    <string name="log_not_ready_cannot_send_gps">Not ready - cannot send GNSS</string>
+    <string name="log_gps_sent_manually">GNSS sent manually</string>
     <string name="log_no_fix_sending_fallback">No fix yet; sending fallback data</string>
     <string name="log_removed_startup_default">Removed %1$s as the startup default</string>
     <string name="log_set_startup_default">Set %1$s as the startup default</string>
     <string name="log_deleted_camera">Deleted %1$s</string>
-    <string name="log_gps_sent_coords">GPS sent (%1$.5f, %2$.5f)</string>
-    <string name="log_gps_write_timeout">GPS write timed out; back to ready</string>
-    <string name="log_gps_write_success">GPS sent</string>
+    <string name="log_gps_sent_coords">GNSS sent (%1$.5f, %2$.5f)</string>
+    <string name="log_gps_write_timeout">GNSS write timed out; back to ready</string>
+    <string name="log_gps_write_success">GNSS sent</string>
     <string name="log_no_location_source">No location source available</string>
     <string name="log_location_tracking_enabled">Location tracking enabled (battery saver)</string>
-    <string name="log_missing_location_permission">Missing location permission; cannot get GPS</string>
+    <string name="log_missing_location_permission">Missing location permission; cannot get GNSS</string>
     <string name="log_multiple_cameras_no_default">Multiple cameras saved with no startup default; skipping auto-connect</string>
     <string name="log_service_reconnect">Service restarted; reconnecting %1$s</string>
 

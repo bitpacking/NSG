@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- App -->
-    <string name="app_name">尼康智能GPS</string>
+    <string name="app_name">尼康智能GNSS</string>
 
     <!-- Common actions -->
     <string name="action_cancel">取消</string>
@@ -37,11 +37,11 @@
     <!-- Main screen -->
     <string name="btn_pair_new_camera">配对新相机</string>
     <string name="btn_connect_saved">连接已保存相机</string>
-    <string name="btn_send_gps">发送 GPS</string>
-    <string name="btn_send_gps_now">立即发送 GPS</string>
+    <string name="btn_send_gps">发送 GNSS</string>
+    <string name="btn_send_gps_now">立即发送 GNSS</string>
     <string name="status_label">状态：%1$s</string>
     <string name="status_service_running">服务运行中：%1$s</string>
-    <string name="gps_label">GPS：</string>
+    <string name="gps_label">GNSS：</string>
     <string name="gps_off_auto_start">未开启（连接相机后自动定位）</string>
     <string name="gps_locating">正在定位...</string>
     <string name="gps_sent_at">"  |  已发送 %1$s"</string>
@@ -77,18 +77,18 @@
     </plurals>
 
     <!-- Service logs -->
-    <string name="log_not_ready_cannot_send_gps">未就绪 - 无法发送 GPS</string>
-    <string name="log_gps_sent_manually">已手动发送 GPS</string>
+    <string name="log_not_ready_cannot_send_gps">未就绪 - 无法发送 GNSS</string>
+    <string name="log_gps_sent_manually">已手动发送 GNSS</string>
     <string name="log_no_fix_sending_fallback">暂无定位，发送兜底数据</string>
     <string name="log_removed_startup_default">已取消 %1$s 的启动默认连接</string>
     <string name="log_set_startup_default">已将 %1$s 设为启动时默认连接</string>
     <string name="log_deleted_camera">已删除 %1$s</string>
-    <string name="log_gps_sent_coords">已发送 GPS (%1$.5f, %2$.5f)</string>
-    <string name="log_gps_write_timeout">GPS 写入超时，已恢复就绪</string>
-    <string name="log_gps_write_success">GPS 发送成功</string>
+    <string name="log_gps_sent_coords">已发送 GNSS (%1$.5f, %2$.5f)</string>
+    <string name="log_gps_write_timeout">GNSS 写入超时，已恢复就绪</string>
+    <string name="log_gps_write_success">GNSS 发送成功</string>
     <string name="log_no_location_source">没有可用的定位源</string>
     <string name="log_location_tracking_enabled">已开启定位追踪（省电模式）</string>
-    <string name="log_missing_location_permission">缺少定位权限，无法获取 GPS</string>
+    <string name="log_missing_location_permission">缺少定位权限，无法获取 GNSS</string>
     <string name="log_multiple_cameras_no_default">已保存多台相机且未设置启动默认连接，跳过自动连接</string>
     <string name="log_service_reconnect">服务重启，正在重连 %1$s</string>
 

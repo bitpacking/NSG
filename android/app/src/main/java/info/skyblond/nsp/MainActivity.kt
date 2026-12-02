@@ -399,7 +399,7 @@ private fun TitleRow(onOpenAdvanced: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = stringResource(R.string.app_name),
+            text = stringResource(R.string.app_title),
             style = MaterialTheme.typography.titleLarge,
             modifier = Modifier.weight(1f)
         )
