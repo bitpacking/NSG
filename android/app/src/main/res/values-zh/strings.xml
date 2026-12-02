@@ -107,6 +107,8 @@
 
     <!-- Pairing session logs -->
     <string name="log_scan_failed">扫描失败: %1$d</string>
+    <string name="log_scan_timeout">扫描超时</string>
+    <string name="log_reconnect_scan_retry">未找到相机，%1$d 秒后重扫（第 %2$d 次）...</string>
     <string name="log_bluetooth_scanner_unavailable">蓝牙扫描器不可用</string>
     <string name="log_repairing_manual_hint">重新配对失败，请到系统 设置->蓝牙 手动点击相机完成配对</string>
     <string name="log_pairing_removed_or_failed">配对已移除/失败</string>

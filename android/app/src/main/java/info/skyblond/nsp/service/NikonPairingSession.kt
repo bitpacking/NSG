@@ -28,6 +28,7 @@ import info.skyblond.nsp.data.DiscoveredCamera
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.data.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -86,6 +87,9 @@ class NikonPairingSession(
     private var classicBondComplete: Boolean = false
     private var reBondAfterRemoval: Boolean = false
     private var reconnectScanCallback: ScanCallback? = null
+    private var reconnectScanTimeoutJob: Job? = null
+    private var reconnectScanRetryJob: Job? = null
+    private var reconnectScanAttempts = 0
     private var adoptedDeviceId: Long? = null
     private var lastAdvertisedDevice: Long? = null
     private var stage1RetryCount = 0
@@ -250,7 +254,7 @@ class NikonPairingSession(
                     delay(15_000)
                     if (host.currentState() is ConnectionState.Scanning) {
                         stopScan()
-                        host.log("Scan timed out")
+                        host.log(context.getString(R.string.log_scan_timeout))
                     }
                 }
             } catch (e: SecurityException) {
@@ -340,6 +344,7 @@ class NikonPairingSession(
             savedCamera = camera
             adoptedDeviceId = null
             reconnectRetryCount = 0
+            reconnectScanAttempts = 0
             ensureSpoofName()
             controllerName = camera.controllerName.ifBlank {
                 settings.spoofControllerName() ?: BleHelpers.DEFAULT_CONTROLLER_NAME
@@ -534,6 +539,8 @@ class NikonPairingSession(
         }
         host.updateState(ConnectionState.Connecting)
         host.log(context.getString(R.string.log_scanning_saved_camera))
+        reconnectScanTimeoutJob?.cancel()
+        reconnectScanRetryJob?.cancel()
         reconnectScanCallback?.let { try { bleScanner.stopScan(it) } catch (_: Exception) {} }
 
         lastAdvertisedDevice = null
@@ -592,6 +599,9 @@ class NikonPairingSession(
                 }
 
                 reconnectRetryCount = 0
+                reconnectScanAttempts = 0
+                reconnectScanTimeoutJob?.cancel()
+                reconnectScanRetryJob?.cancel()
                 Log.d(TAG, "Reconnect scan found current BLE address: ${result.device.address} (saved was ${camera.address})")
                 reconnectScanCallback?.let { try { bleScanner.stopScan(it) } catch (_: Exception) {} }
                 reconnectScanCallback = null
@@ -610,6 +620,8 @@ class NikonPairingSession(
 
             override fun onScanFailed(errorCode: Int) {
                 Log.w(TAG, "Reconnect scan failed: errorCode=$errorCode")
+                reconnectScanTimeoutJob?.cancel()
+                reconnectScanRetryJob?.cancel()
                 reconnectScanCallback = null
                 currentDevice = remoteDevice(camera.address)
                 connectCurrentDevice()
@@ -632,6 +644,30 @@ class NikonPairingSession(
                 )
                 .build()
             bleScanner.startScan(listOf(filter), scanSettings, callback)
+            // Keep scanning in cycles so a powered-off camera does not keep the radio
+            // scanning continuously; each cycle re-scans until the camera shows up.
+            reconnectScanTimeoutJob = scope.launch {
+                delay(RECONNECT_SCAN_TIMEOUT_MS)
+                if (reconnectScanCallback !== callback) return@launch
+                try { bleScanner.stopScan(callback) } catch (_: Exception) {}
+                reconnectScanCallback = null
+                reconnectScanAttempts++
+                host.log(
+                    context.getString(
+                        R.string.log_reconnect_scan_retry,
+                        RECONNECT_SCAN_RETRY_DELAY_MS / 1000,
+                        reconnectScanAttempts
+                    )
+                )
+                reconnectScanRetryJob = scope.launch {
+                    delay(RECONNECT_SCAN_RETRY_DELAY_MS)
+                    if (host.currentState() is ConnectionState.Connecting &&
+                        savedCamera?.address == camera.address
+                    ) {
+                        startReconnectScan(camera)
+                    }
+                }
+            }
         } catch (e: SecurityException) {
             host.updateState(ConnectionState.Error("Missing permission: ${e.message}"))
         } catch (e: Exception) {
@@ -651,6 +687,9 @@ class NikonPairingSession(
         }
         idWriteTimeoutJob?.cancel()
         bondingTimeoutJob?.cancel()
+        reconnectScanTimeoutJob?.cancel()
+        reconnectScanRetryJob?.cancel()
+        reconnectScanAttempts = 0
         reconnectScanCallback?.let { try { scanner?.stopScan(it) } catch (_: Exception) {} }
         reconnectScanCallback = null
         stopClassicDiscovery()
@@ -1323,5 +1362,7 @@ class NikonPairingSession(
     private companion object {
         const val SNAPBRIDGE_PACKAGE = "com.nikon.snapbridge.cmru"
         const val MAX_CLASSIC_RETRIES = 3
+        const val RECONNECT_SCAN_TIMEOUT_MS = 5_000L
+        const val RECONNECT_SCAN_RETRY_DELAY_MS = 5_000L
     }
 }
