@@ -179,6 +179,7 @@
     <string name="error_camera_disconnected">Camera disconnected</string>
     <string name="log_camera_lost_reconnecting">Camera disconnected; reconnecting automatically...</string>
     <string name="log_connection_rejected_rescan">Connection rejected by camera; rescanning to adopt the expected device ID (attempt %1$d/2)</string>
+    <string name="log_connection_dropped_waking">Camera link dropped; retrying...</string>
     <string name="log_bluetooth_error">Bluetooth error: %1$s</string>
     <string name="log_cannot_connect_hint">Cannot connect: make sure the camera is on and in pairing mode, then retry</string>
     <string name="log_stage1_sent_fixed_id">Pairing stage 1 sent (using fixed device ID=0x%1$08X)</string>

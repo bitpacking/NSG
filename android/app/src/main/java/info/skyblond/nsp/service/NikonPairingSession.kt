@@ -981,7 +981,9 @@ class NikonPairingSession(
                     } else {
                         host.updateState(ConnectionState.Error(context.getString(R.string.error_camera_disconnected)))
                         val camera = savedCamera
-                        if (!disconnectRequested && camera != null && !autoExtractActive) {
+                        if (!disconnectRequested && camera != null && !autoExtractActive &&
+                            disconnectReconnectJob?.isActive != true
+                        ) {
                             scheduleReconnectAfterDisconnect(camera)
                         }
                     }
@@ -991,53 +993,69 @@ class NikonPairingSession(
                     Log.e(TAG, "onEvent: Error ${event.message}")
                     if (isAwaitingBond) {
                         Log.d(TAG, "Ignoring BLE error while waiting for classic bond: ${event.message}")
-                    } else if (
-                        event.message.contains("Connection state change") &&
-                        savedCamera != null &&
-                        pairingMode == PairingMode.RECONNECT &&
-                        reconnectRetryCount < 2
-                    ) {
-                        // The camera rejected the connection (usually status=133 because it
-                        // expects a different device ID, e.g. SnapBridge's). Rescan: the
-                        // camera advertises the ID it expects, and we adopt it automatically.
-                        reconnectRetryCount++
-                        host.log(
-                            context.getString(R.string.log_connection_rejected_rescan, reconnectRetryCount)
-                        )
-                        savedCamera?.let { startReconnectScan(it) }
                     } else {
-                        host.log(context.getString(R.string.log_bluetooth_error, event.message))
-                        if (event.message.contains("Connection state change")) {
-                            host.log(context.getString(R.string.log_cannot_connect_hint))
-                        }
-                        val previous = host.currentState()
-                        val wasEstablished = previous is ConnectionState.Ready ||
-                            previous is ConnectionState.Busy
-                        val camera = savedCamera
-                        host.updateState(ConnectionState.Error(event.message))
-                        // An established session died on an ordinary BLE error. Start the
-                        // reconnect scan ourselves, since a half-dead link may never deliver
-                        // a Disconnected event.
-                        if (wasEstablished && camera != null &&
-                            !disconnectRequested && !autoExtractActive &&
-                            pairingMode == PairingMode.RECONNECT
-                        ) {
-                            recoverFromDeadLink(camera)
-                        } else if (manualWakeRequested && camera != null &&
-                            !disconnectRequested && !autoExtractActive &&
+                        val status = gattStatusOf(event.message)
+                        if (
+                            event.message.contains("Connection state change") &&
+                            status == GATT_ERROR &&
+                            savedCamera != null &&
                             pairingMode == PairingMode.RECONNECT &&
-                            reconnectScanCallback == null
+                            reconnectRetryCount < 2
                         ) {
-                            // A user-initiated wake must keep trying until its own timeout.
-                            // Without this, a rejected connection would leave the state at
-                            // Error with no scan running, dooming the send to time out.
-                            scheduleReconnectAfterDisconnect(camera)
+                            // The camera rejected the connection because it expects a
+                            // different device ID (status 133, e.g. SnapBridge's). Rescan:
+                            // the camera advertises the ID it expects, and we adopt it.
+                            reconnectRetryCount++
+                            host.log(
+                                context.getString(R.string.log_connection_rejected_rescan, reconnectRetryCount)
+                            )
+                            savedCamera?.let { startReconnectScan(it) }
+                        } else {
+                            val previous = host.currentState()
+                            val wasEstablished = previous is ConnectionState.Ready ||
+                                previous is ConnectionState.Busy
+                            val camera = savedCamera
+                            val canRetry = camera != null && !disconnectRequested &&
+                                !autoExtractActive && pairingMode == PairingMode.RECONNECT
+                            host.updateState(ConnectionState.Error(event.message))
+                            if (wasEstablished && canRetry && camera != null) {
+                                // An established session died on an ordinary BLE error.
+                                // Start the reconnect scan ourselves, since a half-dead
+                                // link may never deliver a Disconnected event.
+                                recoverFromDeadLink(camera)
+                            } else if (isLinkDrop(status) && canRetry && camera != null) {
+                                // The camera drops the first link while waking from deep
+                                // sleep (supervision timeout) or while going back to sleep
+                                // (peer terminated). This is expected, not a pairing
+                                // failure; keep retrying until the camera is up.
+                                host.log(context.getString(R.string.log_connection_dropped_waking))
+                                if (manualWakeRequested) {
+                                    // A user-initiated wake must not wait out the normal
+                                    // disconnect delay; spend its window connecting.
+                                    if (reconnectScanCallback == null) startReconnectScan(camera)
+                                } else {
+                                    scheduleReconnectAfterDisconnect(camera)
+                                }
+                            } else {
+                                host.log(context.getString(R.string.log_bluetooth_error, event.message))
+                                if (event.message.contains("Connection state change")) {
+                                    host.log(context.getString(R.string.log_cannot_connect_hint))
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+
+    /** Extracts the GATT status from a "Connection state change error: status=N" message. */
+    private fun gattStatusOf(message: String): Int? =
+        Regex("status=(\\d+)").find(message)?.groupValues?.get(1)?.toIntOrNull()
+
+    /** A link-level drop (timeout or peer terminated), not a device-ID rejection. */
+    private fun isLinkDrop(status: Int?): Boolean =
+        status == GATT_CONN_TIMEOUT || status == GATT_CONN_TERMINATE_PEER_USER
 
     private fun connectCurrentDevice() {
         val device = currentDevice ?: run {
@@ -1640,5 +1658,8 @@ class NikonPairingSession(
         const val RECONNECT_SCAN_RETRY_LOG_EVERY = 6
         const val RECONNECT_AFTER_DISCONNECT_DELAY_MS = 2_000L
         const val AUTO_WAKE_THROTTLE_MS = 60_000L
+        const val GATT_ERROR = 133
+        const val GATT_CONN_TIMEOUT = 8
+        const val GATT_CONN_TERMINATE_PEER_USER = 19
     }
 }
