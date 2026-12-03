@@ -1,0 +1,207 @@
+package info.skyblond.nsp.service.connection
+
+/** Lifecycle of a saved-camera reconnect. */
+sealed interface LinkState {
+    data object Idle : LinkState
+    data class Scanning(val attempt: Int) : LinkState
+    data object Sleeping : LinkState
+    data class Connecting(val wakeProbe: Boolean) : LinkState
+    data class Discovering(val wakeProbe: Boolean) : LinkState
+    data object Handshaking : LinkState
+    data object Ready : LinkState
+    data object Sending : LinkState
+    data class Backoff(val untilMillis: Long) : LinkState
+    data object BatteryPaused : LinkState
+    data class Failed(val reason: String) : LinkState
+}
+
+/** What to do when a scan cycle finishes without finding the camera. */
+enum class ScanCycleAction { RESCAN_NOW, RESCAN_AFTER_DELAY }
+
+/** What to do after a deep-sleep advertisement. */
+enum class DeepSleepAction { STAY_SLEEPING, CONNECT }
+
+/** How to handle a GATT failure during a reconnect. */
+enum class ErrorAction {
+    ADOPT_BROADCAST_ID,
+    RECOVER_DEAD_LINK,
+    RETRY_NOW,
+    RETRY_AFTER_DELAY,
+    REPORT
+}
+
+/** What to do after the BLE link dropped without a deliberate disconnect. */
+enum class DisconnectAction { IGNORE, RECONNECT_AFTER_DELAY }
+
+/** One finished scan cycle: the new attempt number and whether to rescan immediately. */
+data class ScanCycle(val attempt: Int, val action: ScanCycleAction) {
+    val delayMs: Long
+        get() = if (action == ScanCycleAction.RESCAN_NOW) 0L else ScanPolicy.RETRY_DELAY_MS
+}
+
+/**
+ * Explicit state machine for the saved-camera reconnect path. It tracks the
+ * lifecycle and decides how scan cycles and GATT failures should be handled;
+ * the session still performs the scan, transport and handshake work.
+ */
+class ConnectionStateMachine(private val now: () -> Long = System::currentTimeMillis) {
+
+    var state: LinkState = LinkState.Idle
+        private set
+
+    var wake: WakeIntent = WakeIntent.NONE
+        private set
+
+    /** Completed scan cycles since the camera was last found. */
+    var scanningAttempt: Int = 0
+        private set
+
+    /** Device-ID adoption attempts; shared with the handshake's stage-1 retry budget. */
+    var retriesUsed: Int = 0
+        private set
+
+    val isManualWake: Boolean get() = wake == WakeIntent.MANUAL
+    val isSleeping: Boolean get() = state is LinkState.Sleeping
+
+    /** Starts a reconnect: scans from attempt 0. */
+    fun begin(wake: WakeIntent, resetRetries: Boolean) {
+        this.wake = wake
+        if (resetRetries) retriesUsed = 0
+        scanningAttempt = 0
+        state = LinkState.Scanning(scanningAttempt)
+    }
+
+    fun resetRetries() {
+        retriesUsed = 0
+    }
+
+    fun bumpRetry(): Int = ++retriesUsed
+
+    fun updateWake(wake: WakeIntent) {
+        this.wake = wake
+    }
+
+    /** Marks a scan cycle as running; a sleeping camera stays asleep until it wakes. */
+    fun onScanStarted() {
+        if (state is LinkState.Sleeping) return
+        state = LinkState.Scanning(scanningAttempt)
+    }
+
+    /** The low-battery pause keeps a sleeping camera's projected state unchanged. */
+    fun onBatteryPaused() {
+        if (state !is LinkState.Sleeping) state = LinkState.BatteryPaused
+    }
+
+    /** A scan cycle ended without a match: advance the attempt and pick a rescan delay. */
+    fun onScanCycleEnded(): ScanCycle {
+        scanningAttempt++
+        if (state !is LinkState.Sleeping) state = LinkState.Scanning(scanningAttempt)
+        return ScanCycle(
+            attempt = scanningAttempt,
+            action = if (isManualWake) ScanCycleAction.RESCAN_NOW
+            else ScanCycleAction.RESCAN_AFTER_DELAY
+        )
+    }
+
+    fun onDeepSleep(allowWake: Boolean): DeepSleepAction {
+        if (!allowWake) {
+            state = LinkState.Sleeping
+            return DeepSleepAction.STAY_SLEEPING
+        }
+        state = LinkState.Connecting(wakeProbe = true)
+        return DeepSleepAction.CONNECT
+    }
+
+    fun onFound(wakeProbe: Boolean) {
+        retriesUsed = 0
+        scanningAttempt = 0
+        state = LinkState.Connecting(wakeProbe)
+    }
+
+    /** The scan could not run; the session falls back to the saved address. */
+    fun onScanFallback() {
+        state = LinkState.Connecting(wakeProbe = false)
+    }
+
+    fun onConnected(): LinkState {
+        val probe = (state as? LinkState.Connecting)?.wakeProbe == true
+        state = LinkState.Discovering(probe)
+        return state
+    }
+
+    fun onSubscriptionsEnabled() {
+        state = LinkState.Handshaking
+    }
+
+    fun onReady() {
+        state = LinkState.Ready
+    }
+
+    fun onWriteStarted() {
+        state = LinkState.Sending
+    }
+
+    fun onWriteFinished() {
+        state = LinkState.Ready
+    }
+
+    fun onDisconnected(): DisconnectAction {
+        return when (state) {
+            is LinkState.Scanning, LinkState.BatteryPaused, LinkState.Sleeping ->
+                DisconnectAction.IGNORE
+            else -> {
+                state = LinkState.Backoff(now() + RECONNECT_BACKOFF_MS)
+                DisconnectAction.RECONNECT_AFTER_DELAY
+            }
+        }
+    }
+
+    /**
+     * Classifies a GATT failure. A 133 rejection first tries to adopt the advertised
+     * device ID; an established link is recovered; a wake-time drop is retried; any
+     * other error is reported.
+     */
+    fun onGattError(
+        status: Int?,
+        wasEstablished: Boolean,
+        canAdoptBroadcastId: Boolean = true
+    ): ErrorAction {
+        if (canAdoptBroadcastId && RetryPolicy.shouldAdoptBroadcastId(status, retriesUsed)) {
+            retriesUsed++
+            scanningAttempt = 0
+            state = LinkState.Scanning(scanningAttempt)
+            return ErrorAction.ADOPT_BROADCAST_ID
+        }
+        if (wasEstablished) {
+            state = LinkState.Failed("link lost")
+            return ErrorAction.RECOVER_DEAD_LINK
+        }
+        if (RetryPolicy.isExpectedWakeDrop(status)) {
+            scanningAttempt = 0
+            state = LinkState.Scanning(scanningAttempt)
+            return if (isManualWake) ErrorAction.RETRY_NOW else ErrorAction.RETRY_AFTER_DELAY
+        }
+        state = LinkState.Failed("gatt error")
+        return ErrorAction.REPORT
+    }
+
+    /** The link is presumed dead without a Disconnected event. */
+    fun onDeadLink() {
+        scanningAttempt = 0
+        state = LinkState.Backoff(now() + RECONNECT_BACKOFF_MS)
+    }
+
+    /** Re-checks a sleeping camera after wake-in-sleep was enabled. */
+    fun onWakeSettingEnabled(): Boolean = isSleeping
+
+    fun reset() {
+        state = LinkState.Idle
+        wake = WakeIntent.NONE
+        scanningAttempt = 0
+        retriesUsed = 0
+    }
+
+    companion object {
+        const val RECONNECT_BACKOFF_MS = 2_000L
+    }
+}

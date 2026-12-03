@@ -19,7 +19,12 @@ import info.skyblond.nsp.data.DiscoveredCamera
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.connection.ConnectIntent
-import info.skyblond.nsp.service.connection.RetryPolicy
+import info.skyblond.nsp.service.connection.ConnectionProjector
+import info.skyblond.nsp.service.connection.ConnectionStateMachine
+import info.skyblond.nsp.service.connection.DeepSleepAction
+import info.skyblond.nsp.service.connection.ErrorAction
+import info.skyblond.nsp.service.connection.LinkUiState
+import info.skyblond.nsp.service.connection.ScanCycleAction
 import info.skyblond.nsp.service.connection.ScanMode
 import info.skyblond.nsp.service.connection.ScanPolicy
 import info.skyblond.nsp.service.connection.WakeIntent
@@ -69,6 +74,7 @@ class NikonPairingSession(
     private val transport = BleTransport(context, this)
     private val handshake = NikonHandshake(context, scope, settings, this)
     private val bonding = ClassicBonding(context, scope, scanController, this)
+    private val connection = ConnectionStateMachine()
 
     private var currentDevice: BluetoothDevice? = null
     private var savedCamera: PairedCamera? = null
@@ -77,13 +83,11 @@ class NikonPairingSession(
     private var reconnectScanCallback: ScanCallback? = null
     private var reconnectScanTimeoutJob: Job? = null
     private var reconnectScanRetryJob: Job? = null
-    private var reconnectScanAttempts = 0
     private var reconnectScanPausedLogged = false
     private var disconnectReconnectJob: Job? = null
     private var disconnectRequested = false
     private var adoptedDeviceId: Long? = null
     private var lastAdvertisedDevice: Long? = null
-    private var reconnectRetryCount = 0
     private var autoExtractActive = false
     private var autoExtractCamera: PairedCamera? = null
     private val autoExtractQueue = ArrayDeque<SnapBridgeIdSolver.Candidate>()
@@ -138,9 +142,9 @@ class NikonPairingSession(
 
     override fun isAutoExtracting(): Boolean = autoExtractActive
 
-    override fun currentReconnectRetryCount(): Int = reconnectRetryCount
+    override fun currentReconnectRetryCount(): Int = connection.retriesUsed
 
-    override fun bumpReconnectRetryCount(): Int = ++reconnectRetryCount
+    override fun bumpReconnectRetryCount(): Int = connection.bumpRetry()
 
     override fun linkBondState(): Int =
         currentDevice?.bondState ?: BluetoothDevice.BOND_NONE
@@ -207,6 +211,21 @@ class NikonPairingSession(
     private fun updateWake(wake: WakeIntent) {
         val current = intent as? ConnectIntent.Reconnect ?: return
         intent = current.copy(wake = wake)
+        connection.updateWake(wake)
+    }
+
+    /** Projects the reconnect lifecycle onto the user-facing connection state. */
+    private fun updateReconnectState() {
+        when (ConnectionProjector.project(connection.state)) {
+            LinkUiState.IDLE -> host.updateState(ConnectionState.Idle)
+            LinkUiState.CONNECTING -> host.updateState(ConnectionState.Connecting)
+            LinkUiState.DISCOVERING -> host.updateState(ConnectionState.Discovering)
+            LinkUiState.PAIRING -> host.updateState(ConnectionState.Pairing)
+            LinkUiState.READY -> host.updateState(ConnectionState.Ready)
+            LinkUiState.BUSY -> host.updateState(ConnectionState.Busy)
+            LinkUiState.SLEEPING -> host.updateState(ConnectionState.Sleeping)
+            null -> Unit
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -312,7 +331,7 @@ class NikonPairingSession(
             intent = ConnectIntent.Reconnect(camera, WakeIntent.MANUAL)
             updateSavedCamera(camera)
             _currentCameraName.value = camera.name
-            reconnectScanAttempts = 0
+            connection.begin(WakeIntent.MANUAL, resetRetries = false)
             startReconnectScan(camera)
         }
         return true
@@ -341,7 +360,7 @@ class NikonPairingSession(
             _currentCameraName.value = camera.name
             intent = ConnectIntent.PairNew
             savedCamera = null
-            reconnectRetryCount = 0
+            connection.resetRetries()
             ensureSpoofName()
             val advertised = camera.manufacturerData?.let { BleHelpers.extractAdvertisedDeviceId(it) }
             val fixedDevice = settings.fixedDeviceId()
@@ -405,8 +424,6 @@ class NikonPairingSession(
             _currentCameraName.value = camera.name
             updateSavedCamera(camera)
             adoptedDeviceId = null
-            reconnectRetryCount = 0
-            reconnectScanAttempts = 0
             reconnectScanPausedLogged = false
             ensureSpoofName()
             controllerName = camera.controllerName.ifBlank {
@@ -415,6 +432,8 @@ class NikonPairingSession(
             // The camera changes its BLE (random) address between sessions. Scan for the
             // current advertisement by name before connecting; if the scan fails, fall
             // back to the saved address.
+            val wake = (intent as? ConnectIntent.Reconnect)?.wake ?: WakeIntent.NONE
+            connection.begin(wake, resetRetries = true)
             startReconnectScan(camera)
         }
     }
@@ -624,9 +643,7 @@ class NikonPairingSession(
      * re-checks after a cooldown instead of waking the radio every few seconds.
      */
     private fun startBatteryPausedRetry(camera: PairedCamera) {
-        if (host.currentState() !is ConnectionState.Sleeping) {
-            host.updateState(ConnectionState.Connecting)
-        }
+        updateReconnectState()
         if (!reconnectScanPausedLogged) {
             reconnectScanPausedLogged = true
             host.log(context.getString(R.string.log_reconnect_scan_battery_paused))
@@ -671,7 +688,7 @@ class NikonPairingSession(
         transport.close()
         currentDevice = null
         handshake.reset()
-        reconnectScanAttempts = 0
+        connection.onDeadLink()
         host.updateState(ConnectionState.Error(context.getString(R.string.error_camera_disconnected)))
         host.onSessionDisconnected()
         scheduleReconnectAfterDisconnect(camera)
@@ -683,22 +700,23 @@ class NikonPairingSession(
         // throttled by the battery-saving scan pause; it should get one chance to
         // reach the camera before the caller's own timeout gives up.
         if (shouldPauseScanForBattery()) {
+            connection.onBatteryPaused()
             startBatteryPausedRetry(camera)
             return
         }
         reconnectScanPausedLogged = false
         if (!scanController.isAvailable) {
             Log.e(TAG, "BluetoothLeScanner is null, cannot start reconnect scan")
+            connection.onScanFallback()
             currentDevice = remoteDevice(camera.address)
             connectCurrentDevice()
             return
         }
         // Keep showing "sleeping" while the camera stays asleep instead of flickering
         // to "connecting" on every scan cycle.
-        if (host.currentState() !is ConnectionState.Sleeping) {
-            host.updateState(ConnectionState.Connecting)
-        }
-        if (reconnectScanAttempts == 0) {
+        connection.onScanStarted()
+        updateReconnectState()
+        if (connection.scanningAttempt == 0) {
             host.log(context.getString(R.string.log_scanning_saved_camera))
         }
         reconnectScanTimeoutJob?.cancel()
@@ -769,18 +787,17 @@ class NikonPairingSession(
                 // it supports quick-wake, so both fall through to the normal connect path.
                 if (advertisement != null && advertisement.deepSleep) {
                     val allowWake = isManualWake || autoWakeAllowed()
-                    if (!allowWake) {
+                    if (connection.onDeepSleep(allowWake) == DeepSleepAction.STAY_SLEEPING) {
                         if (host.currentState() !is ConnectionState.Sleeping) {
                             host.log(context.getString(R.string.log_camera_deep_sleep))
-                            host.updateState(ConnectionState.Sleeping)
+                            updateReconnectState()
                         }
                         return
                     }
                     if (!isManualWake) lastAutoWakeAttempt = System.currentTimeMillis()
                 }
 
-                reconnectRetryCount = 0
-                reconnectScanAttempts = 0
+                connection.onFound(wakeProbe = advertisement?.deepSleep == true)
                 reconnectScanTimeoutJob?.cancel()
                 reconnectScanRetryJob?.cancel()
                 Log.d(TAG, "Reconnect scan found current BLE address: ${result.device.address} (saved was ${camera.address})")
@@ -804,6 +821,7 @@ class NikonPairingSession(
                 reconnectScanTimeoutJob?.cancel()
                 reconnectScanRetryJob?.cancel()
                 reconnectScanCallback = null
+                connection.onScanFallback()
                 currentDevice = remoteDevice(camera.address)
                 connectCurrentDevice()
             }
@@ -839,18 +857,18 @@ class NikonPairingSession(
                 if (reconnectScanCallback !== callback) return@launch
                 scanController.stop(callback)
                 reconnectScanCallback = null
-                reconnectScanAttempts++
-                if (isManualWake) {
+                val cycle = connection.onScanCycleEnded()
+                if (cycle.action == ScanCycleAction.RESCAN_NOW) {
                     // Keep the user informed for the whole wake window, and rescan
                     // immediately instead of applying the battery-saving pause.
                     host.log(
                         context.getString(
                             R.string.log_manual_wake_scan_retry,
-                            reconnectScanAttempts
+                            cycle.attempt
                         )
                     )
                 } else if (ScanPolicy.shouldLogRetryMiss(
-                        reconnectScanAttempts,
+                        cycle.attempt,
                         isSleeping = host.currentState() is ConnectionState.Sleeping
                     )
                 ) {
@@ -861,12 +879,12 @@ class NikonPairingSession(
                         context.getString(
                             R.string.log_reconnect_scan_retry,
                             ScanPolicy.RETRY_DELAY_MS / 1000,
-                            reconnectScanAttempts
+                            cycle.attempt
                         )
                     )
                 }
                 reconnectScanRetryJob = scope.launch {
-                    delay(ScanPolicy.retryDelayMs(isManualWake))
+                    delay(cycle.delayMs)
                     if ((host.currentState() is ConnectionState.Connecting ||
                             host.currentState() is ConnectionState.Sleeping) &&
                         savedCamera?.address == camera.address
@@ -898,7 +916,7 @@ class NikonPairingSession(
         }
         reconnectScanTimeoutJob?.cancel()
         reconnectScanRetryJob?.cancel()
-        reconnectScanAttempts = 0
+        connection.reset()
         reconnectScanPausedLogged = false
         scanController.stop(reconnectScanCallback)
         reconnectScanCallback = null
@@ -923,7 +941,12 @@ class NikonPairingSession(
             when (event) {
                 is BleEvent.Connected -> {
                     Log.d(TAG, "onEvent: Connected")
-                    host.updateState(ConnectionState.Discovering)
+                    if (intent is ConnectIntent.Reconnect) {
+                        connection.onConnected()
+                        updateReconnectState()
+                    } else {
+                        host.updateState(ConnectionState.Discovering)
+                    }
                 }
                 is BleEvent.ServicesDiscovered -> {
                     Log.d(TAG, "onEvent: ServicesDiscovered")
@@ -931,7 +954,12 @@ class NikonPairingSession(
                 }
                 is BleEvent.SubscriptionsEnabled -> {
                     Log.d(TAG, "onEvent: SubscriptionsEnabled")
-                    host.updateState(ConnectionState.Pairing)
+                    if (intent is ConnectIntent.Reconnect) {
+                        connection.onSubscriptionsEnabled()
+                        updateReconnectState()
+                    } else {
+                        host.updateState(ConnectionState.Pairing)
+                    }
                     handshake.begin()
                 }
 
@@ -958,6 +986,9 @@ class NikonPairingSession(
                     } else if (reconnectScanCallback != null) {
                         Log.d(TAG, "Disconnected while reconnect scan in flight - keeping state")
                     } else {
+                        if (intent is ConnectIntent.Reconnect) {
+                            connection.onDisconnected()
+                        }
                         host.updateState(ConnectionState.Error(context.getString(R.string.error_camera_disconnected)))
                         val camera = savedCamera
                         if (!disconnectRequested && camera != null && !autoExtractActive &&
@@ -973,48 +1004,57 @@ class NikonPairingSession(
                     if (bonding.isAwaitingBond) {
                         Log.d(TAG, "Ignoring BLE error while waiting for classic bond: ${event.message}")
                     } else {
-                        val status = gattStatusOf(event.message)
-                        if (
-                            event.message.contains("Connection state change") &&
-                            RetryPolicy.shouldAdoptBroadcastId(status, reconnectRetryCount) &&
-                            savedCamera != null &&
-                            intent is ConnectIntent.Reconnect
-                        ) {
-                            // The camera rejected the connection because it expects a
-                            // different device ID (status 133, e.g. SnapBridge's). Rescan:
-                            // the camera advertises the ID it expects, and we adopt it.
-                            reconnectRetryCount++
-                            host.log(
-                                context.getString(R.string.log_connection_rejected_rescan, reconnectRetryCount)
+                        val camera = savedCamera
+                        val previous = host.currentState()
+                        val wasEstablished = previous is ConnectionState.Ready ||
+                            previous is ConnectionState.Busy
+                        val canRetry = camera != null && !disconnectRequested &&
+                            !autoExtractActive && intent is ConnectIntent.Reconnect
+                        val action = if (intent is ConnectIntent.Reconnect) {
+                            connection.onGattError(
+                                status = gattStatusOf(event.message),
+                                wasEstablished = wasEstablished && canRetry,
+                                canAdoptBroadcastId =
+                                    event.message.contains("Connection state change") && camera != null
                             )
-                            savedCamera?.let { startReconnectScan(it) }
                         } else {
-                            val previous = host.currentState()
-                            val wasEstablished = previous is ConnectionState.Ready ||
-                                previous is ConnectionState.Busy
-                            val camera = savedCamera
-                            val canRetry = camera != null && !disconnectRequested &&
-                                !autoExtractActive && intent is ConnectIntent.Reconnect
-                            host.updateState(ConnectionState.Error(event.message))
-                            if (wasEstablished && canRetry) {
+                            ErrorAction.REPORT
+                        }
+                        when {
+                            action == ErrorAction.ADOPT_BROADCAST_ID -> {
+                                // The camera rejected the connection because it expects a
+                                // different device ID (status 133, e.g. SnapBridge's). Rescan:
+                                // the camera advertises the ID it expects, and we adopt it.
+                                host.log(
+                                    context.getString(
+                                        R.string.log_connection_rejected_rescan,
+                                        connection.retriesUsed
+                                    )
+                                )
+                                camera?.let { startReconnectScan(it) }
+                            }
+                            action == ErrorAction.RECOVER_DEAD_LINK && canRetry -> {
                                 // An established session died on an ordinary BLE error.
                                 // Start the reconnect scan ourselves, since a half-dead
                                 // link may never deliver a Disconnected event.
-                                recoverFromDeadLink(camera)
-                            } else if (RetryPolicy.isExpectedWakeDrop(status) && canRetry) {
-                                // The camera drops the first link while waking from deep
-                                // sleep (supervision timeout) or while going back to sleep
-                                // (peer terminated). This is expected, not a pairing
-                                // failure; keep retrying until the camera is up.
+                                recoverFromDeadLink(camera!!)
+                            }
+                            action == ErrorAction.RETRY_NOW && canRetry -> {
+                                // A user-initiated wake must not wait out the normal
+                                // disconnect delay; spend its window connecting.
+                                host.updateState(ConnectionState.Error(event.message))
                                 host.log(context.getString(R.string.log_connection_dropped_waking))
-                                if (isManualWake) {
-                                    // A user-initiated wake must not wait out the normal
-                                    // disconnect delay; spend its window connecting.
-                                    if (reconnectScanCallback == null) startReconnectScan(camera)
-                                } else {
-                                    scheduleReconnectAfterDisconnect(camera)
-                                }
-                            } else {
+                                if (reconnectScanCallback == null) startReconnectScan(camera!!)
+                            }
+                            action == ErrorAction.RETRY_AFTER_DELAY && canRetry -> {
+                                // The camera drops the first link while waking from deep
+                                // sleep or while going back to sleep; keep retrying.
+                                host.updateState(ConnectionState.Error(event.message))
+                                host.log(context.getString(R.string.log_connection_dropped_waking))
+                                scheduleReconnectAfterDisconnect(camera!!)
+                            }
+                            else -> {
+                                host.updateState(ConnectionState.Error(event.message))
                                 host.log(context.getString(R.string.log_bluetooth_error, event.message))
                                 if (event.message.contains("Connection state change")) {
                                     host.log(context.getString(R.string.log_cannot_connect_hint))
@@ -1067,6 +1107,7 @@ class NikonPairingSession(
         // Only a Busy session can complete a GEO write; a late acknowledgement
         // arriving after a timeout-triggered recovery must not resurrect Ready.
         if (host.currentState() is ConnectionState.Busy) {
+            connection.onWriteFinished()
             host.updateState(ConnectionState.Ready)
             host.log(context.getString(R.string.log_gps_write_success))
             host.onGeoWriteSuccess()
@@ -1117,6 +1158,9 @@ class NikonPairingSession(
         }
         // The wake (if any) has served its purpose; later drops follow the wake-in-sleep setting.
         updateWake(WakeIntent.NONE)
+        if (intent is ConnectIntent.Reconnect) {
+            connection.onReady()
+        }
         host.updateState(ConnectionState.Ready)
         host.onSessionReady()
         host.log(context.getString(R.string.log_camera_ready))
