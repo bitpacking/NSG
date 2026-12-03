@@ -136,11 +136,13 @@
     <string name="log_camera_deep_sleep">相机处于休眠状态，暂不连接（开启「相机休眠时唤醒」可自动发送）</string>
     <string name="log_manual_send_waking">正在唤醒相机以手动发送...</string>
     <string name="log_manual_send_wake_timeout">唤醒相机超时，发送失败</string>
+    <string name="log_no_saved_camera_to_wake">无法唤醒相机：没有已保存的相机</string>
 
     <!-- Pairing session logs -->
     <string name="log_scan_failed">扫描失败: %1$d</string>
     <string name="log_scan_timeout">扫描超时</string>
     <string name="log_reconnect_scan_retry">未找到相机，%1$d 秒后重扫（第 %2$d 次）...</string>
+    <string name="log_manual_wake_scan_retry">尚未发现相机，继续扫描（第 %1$d 次）...</string>
     <string name="log_bluetooth_scanner_unavailable">蓝牙扫描器不可用</string>
     <string name="log_repairing_manual_hint">重新配对失败，请到系统 设置->蓝牙 手动点击相机完成配对</string>
     <string name="log_pairing_removed_or_failed">配对已移除/失败</string>

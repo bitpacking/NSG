@@ -698,7 +698,10 @@ class NikonPairingSession(
 
     @SuppressLint("MissingPermission")
     private fun startReconnectScan(camera: PairedCamera) {
-        if (shouldPauseScanForBattery()) {
+        // An explicit user action (manual send or manual connect) must not be
+        // throttled by the battery-saving scan pause; it should get one chance to
+        // reach the camera before the caller's own timeout gives up.
+        if (!manualWakeRequested && shouldPauseScanForBattery()) {
             startBatteryPausedRetry(camera)
             return
         }
@@ -826,8 +829,13 @@ class NikonPairingSession(
             }
         }
         reconnectScanCallback = callback
+        // A manual wake is a foreground action that should find the camera quickly;
+        // background reconnects stay on the power-saving balanced mode.
         val scanSettings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_BALANCED)
+            .setScanMode(
+                if (manualWakeRequested) ScanSettings.SCAN_MODE_LOW_LATENCY
+                else ScanSettings.SCAN_MODE_BALANCED
+            )
             .build()
         try {
             // No service-UUID filter: the camera uses a fresh random BLE address between
@@ -850,13 +858,22 @@ class NikonPairingSession(
                 try { bleScanner.stopScan(callback) } catch (_: Exception) {}
                 reconnectScanCallback = null
                 reconnectScanAttempts++
-                // Log the first miss, then once a minute, so a powered-off camera
-                // does not flood the log buffer. A sleeping camera was found on
-                // purpose, so the "not found" message would be misleading.
-                if (host.currentState() !is ConnectionState.Sleeping &&
+                if (manualWakeRequested) {
+                    // Keep the user informed for the whole wake window, and rescan
+                    // immediately instead of applying the battery-saving pause.
+                    host.log(
+                        context.getString(
+                            R.string.log_manual_wake_scan_retry,
+                            reconnectScanAttempts
+                        )
+                    )
+                } else if (host.currentState() !is ConnectionState.Sleeping &&
                     (reconnectScanAttempts == 1 ||
                         reconnectScanAttempts % RECONNECT_SCAN_RETRY_LOG_EVERY == 0)
                 ) {
+                    // Log the first miss, then once a minute, so a powered-off camera
+                    // does not flood the log buffer. A sleeping camera was found on
+                    // purpose, so the "not found" message would be misleading.
                     host.log(
                         context.getString(
                             R.string.log_reconnect_scan_retry,
@@ -866,7 +883,7 @@ class NikonPairingSession(
                     )
                 }
                 reconnectScanRetryJob = scope.launch {
-                    delay(RECONNECT_SCAN_RETRY_DELAY_MS)
+                    delay(if (manualWakeRequested) 0L else RECONNECT_SCAN_RETRY_DELAY_MS)
                     if ((host.currentState() is ConnectionState.Connecting ||
                             host.currentState() is ConnectionState.Sleeping) &&
                         savedCamera?.address == camera.address
@@ -1006,6 +1023,15 @@ class NikonPairingSession(
                             pairingMode == PairingMode.RECONNECT
                         ) {
                             recoverFromDeadLink(camera)
+                        } else if (manualWakeRequested && camera != null &&
+                            !disconnectRequested && !autoExtractActive &&
+                            pairingMode == PairingMode.RECONNECT &&
+                            reconnectScanCallback == null
+                        ) {
+                            // A user-initiated wake must keep trying until its own timeout.
+                            // Without this, a rejected connection would leave the state at
+                            // Error with no scan running, dooming the send to time out.
+                            scheduleReconnectAfterDisconnect(camera)
                         }
                     }
                 }

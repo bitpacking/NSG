@@ -284,6 +284,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
                     sendGeo(location, manual = true)
                     logEvent(getString(R.string.log_gps_sent_manually))
                 } else {
+                    logEvent(getString(R.string.log_gps_send_failed_no_fix))
                     markSendFailed()
                 }
             } else if (state.value !is ConnectionState.Busy) {
@@ -302,6 +303,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     private fun beginManualWake() {
         if (pendingWakeSend) return
         if (!pairingSession.requestManualWake()) {
+            logEvent(getString(R.string.log_no_saved_camera_to_wake))
             markSendFailed()
             return
         }
@@ -319,12 +321,18 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         }
     }
 
-    /** Aborts a pending wake-send because a fresh fix could not be obtained. */
+    /** Aborts a pending wake-send after the camera connected but no send followed. */
     private fun failPendingWakeSend() {
         if (!pendingWakeSend) return
         pendingWakeSend = false
         wakeSendTimeoutJob?.cancel()
         pairingSession.cancelManualWake()
+        val reason = if (state.value == ConnectionState.Ready) {
+            R.string.log_gps_send_failed_no_fix
+        } else {
+            R.string.log_not_ready_cannot_send_gps
+        }
+        logEvent(getString(reason))
         markSendFailed()
     }
 
@@ -468,15 +476,14 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         logEvent(getString(R.string.log_gps_sent_coords, location.latitude, location.longitude))
     }
 
-    /** Record a manual send that was aborted because no fresh fix arrived. */
     /** Whether a send (manual or automatic) happened within [RECONNECT_CATCH_UP_MIN_AGE_MS]. */
     private fun sentRecently(): Boolean =
         lastSentTime != 0L &&
             System.currentTimeMillis() - lastSentTime < RECONNECT_CATCH_UP_MIN_AGE_MS
 
+    /** Flags the last send as failed; callers log the reason at the point they know it. */
     private fun markSendFailed() {
         _gpsState.update { it.copy(lastSendFailed = true) }
-        logEvent(getString(R.string.log_gps_send_failed_no_fix))
         refreshNotification()
     }
 

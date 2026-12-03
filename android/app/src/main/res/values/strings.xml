@@ -139,11 +139,13 @@
     <string name="log_camera_deep_sleep">Camera is sleeping; not connecting (enable \"Wake camera from sleep\" to send automatically)</string>
     <string name="log_manual_send_waking">Waking the camera for a manual send...</string>
     <string name="log_manual_send_wake_timeout">Waking the camera timed out; send failed</string>
+    <string name="log_no_saved_camera_to_wake">Cannot wake the camera: no saved camera</string>
 
     <!-- Pairing session logs -->
     <string name="log_scan_failed">Scan failed: %1$d</string>
     <string name="log_scan_timeout">Scan timed out</string>
     <string name="log_reconnect_scan_retry">Camera not found; rescanning in %1$d s (attempt %2$d)...</string>
+    <string name="log_manual_wake_scan_retry">Camera not found yet; still scanning (attempt %1$d)...</string>
     <string name="log_bluetooth_scanner_unavailable">Bluetooth scanner unavailable</string>
     <string name="log_repairing_manual_hint">Re-pairing failed. Pair the camera manually in System Settings -> Bluetooth.</string>
     <string name="log_pairing_removed_or_failed">Pairing removed/failed</string>
