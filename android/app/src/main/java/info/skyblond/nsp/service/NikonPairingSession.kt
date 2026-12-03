@@ -827,12 +827,9 @@ class NikonPairingSession(
                     } else if (reconnectScanCallback != null) {
                         Log.d(TAG, "Disconnected while reconnect scan in flight - keeping state")
                     } else {
-                        val previous = host.currentState()
                         host.updateState(ConnectionState.Error(context.getString(R.string.error_camera_disconnected)))
                         val camera = savedCamera
-                        if (!disconnectRequested && camera != null &&
-                            (previous is ConnectionState.Ready || previous is ConnectionState.Busy)
-                        ) {
+                        if (!disconnectRequested && camera != null && !autoExtractActive) {
                             scheduleReconnectAfterDisconnect(camera)
                         }
                     }
