@@ -75,6 +75,7 @@
     <!-- Advanced settings -->
     <string name="menu_advanced_settings_hint">Settings</string>
     <string name="advanced_settings_title">Settings</string>
+    <string name="settings_version">Version %1$s</string>
     <string name="settings_section_chime_send">Chime &amp; sending</string>
     <string name="settings_section_device_identity">Advanced settings</string>
     <string name="chime_manual_only_label">Chime only on manual sends</string>
