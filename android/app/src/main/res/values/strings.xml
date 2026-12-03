@@ -7,6 +7,7 @@
 
     <!-- Common actions -->
     <string name="action_cancel">Cancel</string>
+    <string name="action_exit_app">Exit app</string>
     <string name="action_delete">Delete</string>
     <string name="action_connect">Connect</string>
     <string name="action_disconnect">Disconnect</string>

@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import info.skyblond.nsp.data.SettingsRepository
+import info.skyblond.nsp.service.CameraConnectionService
 import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.GpsState
 import info.skyblond.nsp.service.LogEntry
@@ -99,6 +100,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A fresh manual launch re-enables the normal keep-alive behavior after an
+        // explicit exit from the menu.
+        CameraConnectionService.userExitRequested = false
         enableEdgeToEdge()
         setContent {
             NikonSmartGPSTheme {
@@ -106,11 +110,18 @@ class MainActivity : ComponentActivity() {
                     onPermissionsGranted = { viewModel.startAndBindService() }
                 ) {
                     BluetoothEnableGate {
-                        MainScreen(viewModel = viewModel)
+                        MainScreen(viewModel = viewModel, onExit = ::exitApp)
                     }
                 }
             }
         }
+    }
+
+    /** Stops the foreground service for good, then closes the UI out of the task list. */
+    private fun exitApp() {
+        CameraConnectionService.userExitRequested = true
+        stopService(Intent(this, CameraConnectionService::class.java))
+        finishAndRemoveTask()
     }
 
     override fun onStart() {
@@ -130,7 +141,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun MainScreen(viewModel: MainViewModel) {
+private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val settingsRepo = remember { SettingsRepository(context) }
@@ -283,7 +294,8 @@ private fun MainScreen(viewModel: MainViewModel) {
             onDisconnectClicked = { viewModel.onDisconnectClicked() },
             onBatteryClick = onBatteryClick,
             onOpenLogs = { showLogsPage = true },
-            onOpenAdvanced = { showAdvancedSettingsPage = true }
+            onOpenAdvanced = { showAdvancedSettingsPage = true },
+            onExit = onExit
         )
     }
     val cameraCard: @Composable (Modifier) -> Unit = { modifier ->
@@ -748,7 +760,8 @@ private fun TitleRow(
     onDisconnectClicked: () -> Unit,
     onBatteryClick: () -> Unit,
     onOpenLogs: () -> Unit,
-    onOpenAdvanced: () -> Unit
+    onOpenAdvanced: () -> Unit,
+    onExit: () -> Unit
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Row(
@@ -821,6 +834,13 @@ private fun TitleRow(
                     onClick = {
                         menuOpen = false
                         onBatteryClick()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_exit_app)) },
+                    onClick = {
+                        menuOpen = false
+                        onExit()
                     }
                 )
             }

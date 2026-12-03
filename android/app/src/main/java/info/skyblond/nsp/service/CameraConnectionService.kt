@@ -119,6 +119,12 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        // A deliberate exit (menu action) must not resurrect the service;
+        // the normal swipe-away keeps it running for continuous GPS feeding.
+        if (userExitRequested) {
+            stopSelf()
+            return
+        }
         try {
             startService(Intent(this, CameraConnectionService::class.java))
         } catch (_: Exception) {
@@ -534,6 +540,13 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     }
 
     companion object {
+        /**
+         * Set while the user is exiting the app on purpose so [onTaskRemoved] does
+         * not restart the service. Cleared on the next manual launch.
+         */
+        @Volatile
+        var userExitRequested: Boolean = false
+
         private const val LOCATION_TIMEOUT_MS = 10_000L
         private const val WRITE_TIMEOUT_MS = 10_000L
         private const val KEEP_ALIVE_MIN_AGE_MARGIN_MS = 5_000L
