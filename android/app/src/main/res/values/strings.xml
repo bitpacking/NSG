@@ -37,6 +37,8 @@
     <!-- Notifications -->
     <string name="notification_channel_name">Camera connection</string>
     <string name="notification_channel_description">Keeps the connection to your Nikon camera</string>
+    <string name="notification_title_last_sent">Last sent %1$s</string>
+    <string name="notification_title_never_sent">Not sent yet</string>
 
     <!-- Main screen -->
     <string name="btn_pair_new_camera">Pair New Camera</string>

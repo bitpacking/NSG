@@ -25,6 +25,7 @@ import info.skyblond.nsp.data.DiscoveredCamera
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.R
 import info.skyblond.nsp.data.SettingsRepository
+import info.skyblond.nsp.ui.formatTime
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import kotlin.coroutines.resume
@@ -389,6 +390,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     private fun markSendFailed() {
         _gpsState.update { it.copy(lastSendFailed = true) }
         logEvent(getString(R.string.log_gps_send_failed_no_fix))
+        refreshNotification()
     }
 
     private fun writeGeoPayload(payload: ByteArray, manual: Boolean) {
@@ -474,6 +476,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     private fun startForegroundCompat() {
         val notification = NotificationHelper.build(
             this,
+            notificationTitle(),
             state.value.label(this),
             settingsRepository.notificationExitButtonEnabled()
         )
@@ -517,6 +520,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         _state.value = newState
         NotificationHelper.update(
             this,
+            notificationTitle(),
             newState.label(this),
             settingsRepository.notificationExitButtonEnabled()
         )
@@ -526,9 +530,21 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     fun refreshNotification() {
         NotificationHelper.update(
             this,
+            notificationTitle(),
             state.value.label(this),
             settingsRepository.notificationExitButtonEnabled()
         )
+    }
+
+    /** Notification title: when the last send happened, else a fallback. */
+    private fun notificationTitle(): String {
+        val gps = _gpsState.value
+        return when {
+            gps.lastSendFailed -> getString(R.string.last_send_failed)
+            gps.lastSentTime != null ->
+                getString(R.string.notification_title_last_sent, formatTime(gps.lastSentTime))
+            else -> getString(R.string.notification_title_never_sent)
+        }
     }
 
     private fun logEvent(message: String) {
