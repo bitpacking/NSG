@@ -18,6 +18,9 @@ import info.skyblond.nsp.ble.protocol.SnapBridgeIdSolver
 import info.skyblond.nsp.data.DiscoveredCamera
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.data.SettingsRepository
+import info.skyblond.nsp.service.connection.RetryPolicy
+import info.skyblond.nsp.service.connection.ScanMode
+import info.skyblond.nsp.service.connection.ScanPolicy
 import info.skyblond.nsp.service.pairing.ClassicBonding
 import info.skyblond.nsp.service.pairing.NikonHandshake
 import kotlinx.coroutines.CoroutineScope
@@ -582,12 +585,13 @@ class NikonPairingSession(
     }
 
     /** True when a threshold is set and the phone is below it while unplugged. */
-    private fun shouldPauseScanForBattery(): Boolean {
-        val threshold = settings.scanPauseBatteryThreshold()
-        if (threshold <= 0) return false
-        if (BatteryStatus.isCharging(context)) return false
-        return BatteryStatus.percent(context) in 0 until threshold
-    }
+    private fun shouldPauseScanForBattery(): Boolean =
+        ScanPolicy.shouldPauseForBattery(
+            isManualWake = manualWakeRequested,
+            threshold = settings.scanPauseBatteryThreshold(),
+            batteryPercent = BatteryStatus.percent(context),
+            isCharging = BatteryStatus.isCharging(context)
+        )
 
     /**
      * Skips the scan cycle while the battery is low: keeps the connection state and
@@ -604,7 +608,7 @@ class NikonPairingSession(
         reconnectScanTimeoutJob?.cancel()
         reconnectScanRetryJob?.cancel()
         reconnectScanRetryJob = scope.launch {
-            delay(RECONNECT_SCAN_BATTERY_RECHECK_MS)
+            delay(ScanPolicy.BATTERY_RECHECK_MS)
             if ((host.currentState() is ConnectionState.Connecting ||
                     host.currentState() is ConnectionState.Sleeping) &&
                 savedCamera?.address == camera.address
@@ -652,7 +656,7 @@ class NikonPairingSession(
         // An explicit user action (manual send or manual connect) must not be
         // throttled by the battery-saving scan pause; it should get one chance to
         // reach the camera before the caller's own timeout gives up.
-        if (!manualWakeRequested && shouldPauseScanForBattery()) {
+        if (shouldPauseScanForBattery()) {
             startBatteryPausedRetry(camera)
             return
         }
@@ -783,8 +787,10 @@ class NikonPairingSession(
         // background reconnects stay on the power-saving balanced mode.
         val scanSettings = ScanSettings.Builder()
             .setScanMode(
-                if (manualWakeRequested) ScanSettings.SCAN_MODE_LOW_LATENCY
-                else ScanSettings.SCAN_MODE_BALANCED
+                when (ScanPolicy.scanMode(manualWakeRequested)) {
+                    ScanMode.LOW_LATENCY -> ScanSettings.SCAN_MODE_LOW_LATENCY
+                    ScanMode.BALANCED -> ScanSettings.SCAN_MODE_BALANCED
+                }
             )
             .build()
         try {
@@ -803,7 +809,7 @@ class NikonPairingSession(
             // Keep scanning in cycles so a powered-off camera does not keep the radio
             // scanning continuously; each cycle re-scans until the camera shows up.
             reconnectScanTimeoutJob = scope.launch {
-                delay(RECONNECT_SCAN_TIMEOUT_MS)
+                delay(ScanPolicy.SCAN_TIMEOUT_MS)
                 if (reconnectScanCallback !== callback) return@launch
                 scanController.stop(callback)
                 reconnectScanCallback = null
@@ -817,9 +823,10 @@ class NikonPairingSession(
                             reconnectScanAttempts
                         )
                     )
-                } else if (host.currentState() !is ConnectionState.Sleeping &&
-                    (reconnectScanAttempts == 1 ||
-                        reconnectScanAttempts % RECONNECT_SCAN_RETRY_LOG_EVERY == 0)
+                } else if (ScanPolicy.shouldLogRetryMiss(
+                        reconnectScanAttempts,
+                        isSleeping = host.currentState() is ConnectionState.Sleeping
+                    )
                 ) {
                     // Log the first miss, then once a minute, so a powered-off camera
                     // does not flood the log buffer. A sleeping camera was found on
@@ -827,13 +834,13 @@ class NikonPairingSession(
                     host.log(
                         context.getString(
                             R.string.log_reconnect_scan_retry,
-                            RECONNECT_SCAN_RETRY_DELAY_MS / 1000,
+                            ScanPolicy.RETRY_DELAY_MS / 1000,
                             reconnectScanAttempts
                         )
                     )
                 }
                 reconnectScanRetryJob = scope.launch {
-                    delay(if (manualWakeRequested) 0L else RECONNECT_SCAN_RETRY_DELAY_MS)
+                    delay(ScanPolicy.retryDelayMs(manualWakeRequested))
                     if ((host.currentState() is ConnectionState.Connecting ||
                             host.currentState() is ConnectionState.Sleeping) &&
                         savedCamera?.address == camera.address
@@ -943,10 +950,9 @@ class NikonPairingSession(
                         val status = gattStatusOf(event.message)
                         if (
                             event.message.contains("Connection state change") &&
-                            status == GATT_ERROR &&
+                            RetryPolicy.shouldAdoptBroadcastId(status, reconnectRetryCount) &&
                             savedCamera != null &&
-                            pairingMode == PairingMode.RECONNECT &&
-                            reconnectRetryCount < 2
+                            pairingMode == PairingMode.RECONNECT
                         ) {
                             // The camera rejected the connection because it expects a
                             // different device ID (status 133, e.g. SnapBridge's). Rescan:
@@ -969,7 +975,7 @@ class NikonPairingSession(
                                 // Start the reconnect scan ourselves, since a half-dead
                                 // link may never deliver a Disconnected event.
                                 recoverFromDeadLink(camera)
-                            } else if (isLinkDrop(status) && canRetry && camera != null) {
+                            } else if (RetryPolicy.isExpectedWakeDrop(status) && canRetry && camera != null) {
                                 // The camera drops the first link while waking from deep
                                 // sleep (supervision timeout) or while going back to sleep
                                 // (peer terminated). This is expected, not a pairing
@@ -998,10 +1004,6 @@ class NikonPairingSession(
     /** Extracts the GATT status from a "Connection state change error: status=N" message. */
     private fun gattStatusOf(message: String): Int? =
         Regex("status=(\\d+)").find(message)?.groupValues?.get(1)?.toIntOrNull()
-
-    /** A link-level drop (timeout or peer terminated), not a device-ID rejection. */
-    private fun isLinkDrop(status: Int?): Boolean =
-        status == GATT_CONN_TIMEOUT || status == GATT_CONN_TERMINATE_PEER_USER
 
     private fun connectCurrentDevice() {
         val device = currentDevice ?: run {
@@ -1185,14 +1187,7 @@ class NikonPairingSession(
 
     private companion object {
         const val SNAPBRIDGE_PACKAGE = "com.nikon.snapbridge.cmru"
-        const val RECONNECT_SCAN_TIMEOUT_MS = 5_000L
-        const val RECONNECT_SCAN_RETRY_DELAY_MS = 5_000L
-        const val RECONNECT_SCAN_BATTERY_RECHECK_MS = 60_000L
-        const val RECONNECT_SCAN_RETRY_LOG_EVERY = 6
         const val RECONNECT_AFTER_DISCONNECT_DELAY_MS = 2_000L
         const val AUTO_WAKE_THROTTLE_MS = 60_000L
-        const val GATT_ERROR = 133
-        const val GATT_CONN_TIMEOUT = 8
-        const val GATT_CONN_TERMINATE_PEER_USER = 19
     }
 }
