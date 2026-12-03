@@ -1,12 +1,12 @@
 > 中文版 README：[README.zh-CN.md](README.zh-CN.md)
 
-# nsg - Nikon Smart GPS (Complete Android Implementation)
+# NSG - Nikon Smart GNSS (Complete Android Implementation)
 
 A SnapBridge alternative that feeds GPS coordinates from your phone into Nikon Z-series cameras over Bluetooth smart-device mode, so your photos are automatically geotagged.
 
 This project is based on [hurui200320/nsg](https://github.com/hurui200320/nsg) and **completes the Android implementation** (the original author only shipped an Android PoC plus an ESP32 solution). The pairing-protocol reverse engineering comes from [gkoh/furble](https://github.com/gkoh/furble).
 
-> Background: cameras sold in some regions ship with GPS disabled by firmware, and SnapBridge is unstable and battery-hungry. This project turns a spare Android phone into a dedicated GPS device for your camera.
+> Background: cameras sold in some regions ship with GPS disabled by firmware, and SnapBridge is unstable and battery-hungry. This project turns a ~~spare~~ Android phone into a dedicated GPS device for your camera.
 
 ---
 
@@ -24,15 +24,16 @@ The app auto-generates a controller name in SnapBridge's exact format (`Android_
 
 ### 3. Real GPS injection
 
-- Location (GPS + network) starts automatically after connecting and is packed into Nikon GEO payloads written to the camera;
-- Battery-aware: skips sending when stationary and recently sent; 30-second keep-alive fallback;
-- Location stops automatically when disconnected.
+- Location (GPS + network) is enabled after connecting; coordinates and accuracy are packed into Nikon GEO payloads written to the camera;
+- Battery-aware: coordinates are sent to the camera at the user-configured interval;
+- Location is requested only right before each send.
 
 ### 4. Background operation and low power
 
 - Foreground service + `START_STICKY`, auto-restart after task removal;
 - Requests battery-optimization exemption at startup;
-- Stays connected in the background and keeps GPS flowing at a low rate.
+- Keeps running in the background and sends GNSS at a low rate after connecting;
+- Once the user exits the app, it no longer runs in the background.
 
 ### 5. Saved-camera management
 
@@ -42,9 +43,8 @@ The app auto-generates a controller name in SnapBridge's exact format (`Android_
 
 ### 6. UI and localization
 
-- Status / log / actions layout, scrollable logs;
-- Three-dot menu opens "Advanced Settings" (device name, fixed ID);
-- Loading spinner on buttons while connecting;
+- The main screen is split into status / position / actions sections; logs are merged into the top-right menu;
+- The three-dot menu opens the "Settings" page for adjusting the app;
 - Language follows the system: Chinese for Chinese locales, English otherwise.
 
 ### 7. Compatibility
@@ -52,7 +52,7 @@ The app auto-generates a controller name in SnapBridge's exact format (`Android_
 - Minimum **Android 7 (API 24)** — an old spare phone works great;
 - Verified devices: **Huawei Mate 40 Pro** and **Huawei MatePad Pro 10.8**;
 - Camera tested: **Nikon Z7 II only**; in theory any Z camera supporting SnapBridge smart-device mode.
-- Currently only Bluetooth-mode support is implemented: Z-mount mirrorless cameras and some last-generation DSLRs with Bluetooth.
+- Currently only Bluetooth-mode support is implemented: Z-mount mirrorless cameras and some last-generation DSLRs with Bluetooth (D850).
 - If you run into connection problems or any other bugs, or have improvement
   suggestions, please open an [issue](https://github.com/HowenXu/nsg/issues).
   I check them periodically.
@@ -68,7 +68,9 @@ Download `nsg.apk` from [Releases](https://github.com/HowenXu/nsg/releases). On 
 - Location permission (for GPS);
 - Bluetooth permission (to connect);
 - Notification permission (foreground service);
-- Battery-optimization exemption (tap "Allow" in the system dialog).
+- Battery-optimization exemption (tap "Allow" in the system dialog);
+- In app management, set the battery/energy behavior to "unrestricted" / "allow full background activity" (option names vary by phone brand);
+- Allow auto-start / associated start for the app in the system app settings (option names vary by brand).
 
 ### 2. Camera already paired with SnapBridge (most common)
 
@@ -88,23 +90,63 @@ Once connected (status "Ready"), the camera LCD shows a GPS indicator/coordinate
 
 ### 5. Background use
 
-After connecting you can leave the app; it stays connected via the foreground service and keeps feeding GPS. Add the app to your ROM's battery whitelist/autostart list (important on Chinese ROMs).
+After connecting you can go back to the home screen; the app keeps the connection alive via the foreground service and keeps injecting GNSS coordinates. If you swipe the app away it will restart itself in the background, provided auto-start is allowed in system settings. To stop the app for good, choose "Exit app" inside the app.
 
-### 6. Advanced settings
+### 6. Settings
 
-`⋮` (top-right) → "Advanced settings (no changes needed)":
+`⋮` (top-right) → "Settings":
 
-- **Camera-side device name**: the controller name shown on the camera (auto-generated by default);
-- **Fixed device ID**: SnapBridge's full 16-hex identity. Auto-filled after successful extraction.
+- **Chime & sending**: the phone plays a sound after a successful send; you can choose the auto-send interval;
+- **Bluetooth scanning & battery**: after the camera disconnects (e.g. the camera is powered off) the app keeps scanning to reconnect; this option pauses scanning once the battery drops below the set level.
+
+Advanced settings (normally no changes needed):
+
+- **Camera-side device name**: the controller name shown on the camera (auto-generated by default, usually no need to change);
+- **Fixed device ID**: SnapBridge's full 16-hex identity. Auto-filled after successful extraction, usually no need to change manually.
+
+Note: if you connect the camera with a classic-Bluetooth-less ESP32 build (e.g. ESP32-S3), you can set its device ID to the one extracted here, letting the ESP32 pose as the phone when talking to the camera.
 
 ---
 
+### 7. Other notes
+
+Nikon DSLRs (D850) seem to draw noticeably more power when Bluetooth is enabled and the app pushes GNSS coordinates: the camera always drops the Bluetooth link when it sleeps, and every reconnect wakes it up (the top LCD and button backlights come on), which is likely one of the causes of the fast battery drain. The manual GNSS send experience was therefore improved.
+
+The camera's Bluetooth options also include something like "send while camera is off", which keeps Bluetooth on even when the camera is powered off; set it as needed.
+
+### 8. Version history
+
+- V1.0.0
+    * Complete Android implementation as an alternative to Nikon SnapBridge: feeds the phone's GPS coordinates into Nikon Z-series cameras over Bluetooth smart-device mode.
+    * Pair a new camera and reconnect saved cameras over BLE + classic Bluetooth.
+    * Injects real GPS (GPS + network location) via a low-power foreground service.
+    * Automatically recovers SnapBridge's device ID, so switching between this app and SnapBridge needs no pairing deletion.
+    * Bilingual UI (Chinese/English) that follows the system language.
+    * Requires Android 7 (API 24) or later; tested on Huawei Mate 40 Pro and Huawei MatePad Pro 10.8 with a Nikon Z7 II.
+
+- V1.0.1
+    * Localization refactor: inline L10n replaced with standard Android string resources (res/values + values-zh), following the system language for Chinese/English switching.
+    * Otherwise the same feature baseline as v1.0.0.
+    * Signed with a new key, so an in-place update may fail; uninstall the old version before installing this one.
+
+- V1.1.0
+    * Renamed the app to "Nikon Smart GNSS / 尼康智能GNSS" and replaced GPS-related wording in the UI with the more accurate GNSS.
+    * Added an app icon (generated with ChatGPT Image2).
+    * Redesigned the UI (similar to the iOS version): the main screen uses grouped cards with only a "Send GNSS Coordinates Now" button; other actions moved into the top-right menu.
+    * GNSS fixes are now requested only right before each coordinate send.
+    * Plays a chime after a successful send.
+    * Configurable auto-send interval.
+    * Bluetooth reconnect scanning now alternates 5 s on / 5 s off, can pause at low battery, and reconnect logic after a DSLR's Bluetooth drops has been improved.
+    * Added an explicit Exit entry; after exiting, the app no longer auto-starts.
+    * The notification's "Disconnect" action is now "Send now", and an "Exit app" action was added.
+    * The main coding work for this version was done by DeepSeek V4.1 flash.
+
 ## Known issues
 
-- Currently only Bluetooth-mode support is implemented: Z-mount mirrorless cameras and some last-generation DSLRs with Bluetooth.
+- Currently only Bluetooth-mode support is implemented: Z-mount mirrorless cameras and some last-generation DSLRs with Bluetooth (D850).
 - **Do not clear SnapBridge's data or reinstall it**: it would generate a new device identity and you'd need to re-run the auto-extraction;
 - Nikon camera LCD has a firmware-level bug displaying fractional minutes (e.g. `51.002'` shown as `51.2'`), but the EXIF coordinates written to photos are correct (see the original project).
-- The app does not have a custom icon yet (the author is too lazy to make one 😋). If you would like to contribute one, please open an [issue](https://github.com/HowenXu/nsg/issues).
+- ~~The app has no custom icon~~ — the author is too lazy to make one 😋. If you would like to contribute one, please open an [issue](https://github.com/HowenXu/nsg/issues).
 
 ## Release builds (CI)
 
