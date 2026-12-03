@@ -15,7 +15,7 @@ import info.skyblond.nsp.R
 object NotificationHelper {
     const val CHANNEL_ID = "camera_connection_channel"
     const val NOTIFICATION_ID = 1
-    const val ACTION_DISCONNECT = "info.skyblond.nsp.DISCONNECT"
+    const val ACTION_SEND_NOW = "info.skyblond.nsp.SEND_NOW"
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -40,11 +40,11 @@ object NotificationHelper {
             },
             PendingIntent.FLAG_IMMUTABLE
         )
-        val disconnectIntent = PendingIntent.getService(
+        val sendNowIntent = PendingIntent.getService(
             context,
             0,
             Intent(context, CameraConnectionService::class.java).apply {
-                action = ACTION_DISCONNECT
+                action = ACTION_SEND_NOW
             },
             PendingIntent.FLAG_IMMUTABLE
         )
@@ -53,7 +53,7 @@ object NotificationHelper {
             .setContentText(statusText)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(contentIntent)
-            .addAction(R.drawable.ic_launcher_foreground, context.getString(R.string.action_disconnect), disconnectIntent)
+            .addAction(R.drawable.ic_launcher_foreground, context.getString(R.string.action_send_now), sendNowIntent)
             .setOngoing(true)
             .build()
     }

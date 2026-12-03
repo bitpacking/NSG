@@ -105,10 +105,9 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == NotificationHelper.ACTION_DISCONNECT) {
-            disconnect()
-            stopSelf()
-            return START_NOT_STICKY
+        if (intent?.action == NotificationHelper.ACTION_SEND_NOW) {
+            sendGeoOnce()
+            return START_STICKY
         }
         startForegroundCompat()
         autoReconnectLastCamera()

@@ -6,6 +6,7 @@
     <!-- Common actions -->
     <string name="action_cancel">取消</string>
     <string name="action_exit_app">退出应用</string>
+    <string name="action_send_now">立即发送</string>
     <string name="action_delete">删除</string>
     <string name="action_connect">连接</string>
     <string name="action_disconnect">断开连接</string>
