@@ -1,5 +1,6 @@
 package info.skyblond.nsp.service.autoextract
 
+import android.annotation.SuppressLint
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
@@ -27,6 +28,7 @@ private const val SNAPBRIDGE_PACKAGE = "com.nikon.snapbridge.cmru"
  * timestamps can be enumerated and tried as candidate identities until the camera
  * accepts one.
  */
+@SuppressLint("MissingPermission")
 class AutoExtractFlow(
     private val context: Context,
     private val scope: CoroutineScope,
