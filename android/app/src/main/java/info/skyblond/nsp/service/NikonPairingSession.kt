@@ -30,6 +30,7 @@ import info.skyblond.nsp.service.connection.ScanPolicy
 import info.skyblond.nsp.service.connection.WakeIntent
 import info.skyblond.nsp.service.pairing.ClassicBonding
 import info.skyblond.nsp.service.pairing.NikonHandshake
+import info.skyblond.nsp.service.send.WakePolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -286,7 +287,14 @@ class NikonPairingSession(
      * Returns false when the write could not be queued, so the service can recover
      * immediately instead of waiting for the write timeout.
      */
-    fun writeGeo(payload: ByteArray): Boolean = transport.writeGeo(payload)
+    fun writeGeo(payload: ByteArray): Boolean {
+        val queued = transport.writeGeo(payload)
+        if (queued) {
+            connection.onWriteStarted()
+            updateReconnectState()
+        }
+        return queued
+    }
 
     /**
      * Called by the service when a GEO write is not acknowledged in time. A silent
@@ -618,16 +626,14 @@ class NikonPairingSession(
         connectCurrentDevice()
     }
 
-    /**
-     * Wake a sleeping camera only when wake-in-sleep is on, an automatic send is due,
-     * and the previous auto-wake was at least [AUTO_WAKE_THROTTLE_MS] ago. The throttle
-     * stops a failing wake from retrying on every scan cycle.
-     */
-    private fun autoWakeAllowed(): Boolean {
-        if (!settings.wakeInDeepSleep()) return false
-        if (!host.isAutoSendDue()) return false
-        return System.currentTimeMillis() - lastAutoWakeAttempt >= AUTO_WAKE_THROTTLE_MS
-    }
+    /** Wake a sleeping camera only when policy allows it and the last attempt is past the throttle. */
+    private fun autoWakeAllowed(): Boolean =
+        WakePolicy.shouldWakeAutomatically(
+            wakeInDeepSleep = settings.wakeInDeepSleep(),
+            autoSendDue = host.isAutoSendDue(),
+            nowMillis = System.currentTimeMillis(),
+            lastAutoWakeMillis = lastAutoWakeAttempt
+        )
 
     /** True when a threshold is set and the phone is below it while unplugged. */
     private fun shouldPauseScanForBattery(): Boolean =
@@ -1258,6 +1264,5 @@ class NikonPairingSession(
     private companion object {
         const val SNAPBRIDGE_PACKAGE = "com.nikon.snapbridge.cmru"
         const val RECONNECT_AFTER_DISCONNECT_DELAY_MS = 2_000L
-        const val AUTO_WAKE_THROTTLE_MS = 60_000L
     }
 }
