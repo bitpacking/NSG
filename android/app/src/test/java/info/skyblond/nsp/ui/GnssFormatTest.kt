@@ -40,16 +40,16 @@ class GnssFormatTest {
 
     @Test
     fun fixAgeUsesReadableUnits() {
-        assertEquals(FixAge(0, FixAgeUnit.JUST_NOW), fixAge(now = 10_000L, fixMillis = 6_000L))
-        assertEquals(FixAge(12, FixAgeUnit.SECONDS), fixAge(now = 22_000L, fixMillis = 10_000L))
-        assertEquals(FixAge(3, FixAgeUnit.MINUTES), fixAge(now = 190_000L, fixMillis = 10_000L))
-        assertEquals(FixAge(2, FixAgeUnit.HOURS), fixAge(now = 7_210_000L, fixMillis = 10_000L))
-        assertEquals(FixAge(2, FixAgeUnit.DAYS), fixAge(now = 172_810_000L, fixMillis = 10_000L))
+        assertEquals(FixAge(0, FixAgeUnit.JUST_NOW), fixAge(nowMillis = 10_000L, fixMillis = 6_000L))
+        assertEquals(FixAge(12, FixAgeUnit.SECONDS), fixAge(nowMillis = 22_000L, fixMillis = 10_000L))
+        assertEquals(FixAge(3, FixAgeUnit.MINUTES), fixAge(nowMillis = 190_000L, fixMillis = 10_000L))
+        assertEquals(FixAge(2, FixAgeUnit.HOURS), fixAge(nowMillis = 7_210_000L, fixMillis = 10_000L))
+        assertEquals(FixAge(2, FixAgeUnit.DAYS), fixAge(nowMillis = 172_810_000L, fixMillis = 10_000L))
     }
 
     @Test
     fun fixAgeClampsFutureTimestamps() {
-        assertEquals(FixAge(0, FixAgeUnit.JUST_NOW), fixAge(now = 1_000L, fixMillis = 5_000L))
+        assertEquals(FixAge(0, FixAgeUnit.JUST_NOW), fixAge(nowMillis = 1_000L, fixMillis = 5_000L))
     }
 
     @Test
