@@ -181,7 +181,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_AUTO_SEND_INTERVAL = "auto_send_interval_seconds"
         private const val DEFAULT_AUTO_SEND_INTERVAL_SECONDS = 30
         private const val MIN_AUTO_SEND_INTERVAL_SECONDS = 10
-        private const val MAX_AUTO_SEND_INTERVAL_SECONDS = 600
+        private const val MAX_AUTO_SEND_INTERVAL_SECONDS = 3600
         private const val KEY_SCAN_PAUSE_BATTERY = "scan_pause_battery_percent"
         private const val KEY_NOTIFICATION_EXIT_BUTTON = "notification_exit_button"
         private const val DEFAULT_SCAN_PAUSE_BATTERY = 20

@@ -975,7 +975,7 @@ private fun SettingsSectionCard(
     }
 }
 
-private val AUTO_SEND_INTERVAL_OPTIONS = listOf(30, 60, 120, 300)
+private val AUTO_SEND_INTERVAL_OPTIONS = listOf(30, 60, 120, 300, 600, 1200, 3600)
 
 @Composable
 private fun AutoSendIntervalRow(
@@ -1001,10 +1001,11 @@ private fun AutoSendIntervalRow(
                     onClick = { onSelected(seconds) },
                     label = {
                         Text(
-                            if (seconds < 60) {
-                                stringResource(R.string.interval_seconds, seconds)
-                            } else {
-                                stringResource(R.string.interval_minutes, seconds / 60)
+                            when {
+                                seconds < 60 -> stringResource(R.string.interval_seconds, seconds)
+                                seconds % 3600 == 0 ->
+                                    stringResource(R.string.interval_hours, seconds / 3600)
+                                else -> stringResource(R.string.interval_minutes, seconds / 60)
                             }
                         )
                     }

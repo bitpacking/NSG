@@ -87,6 +87,7 @@
     <string name="auto_send_interval_support">While connected, GNSS is fetched and sent at this interval; very short intervals will drain more battery.</string>
     <string name="interval_seconds">%1$d s</string>
     <string name="interval_minutes">%1$d min</string>
+    <string name="interval_hours">%1$d h</string>
     <string name="spoof_name_label">Camera-side device name (optional)</string>
     <string name="spoof_name_placeholder">Default: nsg-poc</string>
     <string name="spoof_name_support">ASCII only, max 32 chars; matching SnapBridge\'s name makes the camera treat this app as the same device</string>
