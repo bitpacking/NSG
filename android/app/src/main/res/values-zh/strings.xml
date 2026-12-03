@@ -92,8 +92,8 @@
     <string name="fixed_device_id_label">固定设备标识（可选，8或16位十六进制）</string>
     <string name="fixed_device_id_placeholder">如 445D4B24 或 445D4B24981064F7；16位=设备ID+nonce</string>
     <string name="fixed_device_id_support">填入 SnapBridge 的完整设备标识（16位=设备ID+nonce）可与 SnapBridge 无缝切换；8位仅固定设备ID</string>
-    <string name="settings_section_scan_battery">扫描与电量</string>
-    <string name="scan_pause_battery_label">低于此电量暂停扫描</string>
+    <string name="settings_section_scan_battery">蓝牙扫描与电量</string>
+    <string name="scan_pause_battery_label">低于此电量暂停重连扫描</string>
     <string name="scan_pause_battery_support">未连接时，电量低于此值将暂停重连扫描；充电或电量回升后自动恢复。</string>
     <string name="scan_pause_battery_off">关闭</string>
     <string name="battery_percent">%1$d%%</string>
