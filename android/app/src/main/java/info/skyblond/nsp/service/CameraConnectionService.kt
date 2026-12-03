@@ -167,9 +167,12 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
     override fun onSessionReady() {
         startKeepAlive()
+        // Catch up a send missed while disconnected, unless the camera was just
+        // fed (manually or automatically); the keep-alive loop covers that case.
+        if (sentRecently()) return
         serviceScope.launch {
             val location = fetchLocation(LOCATION_TIMEOUT_MS)
-            if (location != null && state.value == ConnectionState.Ready) {
+            if (location != null && state.value == ConnectionState.Ready && !sentRecently()) {
                 sendGeo(location)
             }
         }
@@ -387,6 +390,11 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     }
 
     /** Record a manual send that was aborted because no fresh fix arrived. */
+    /** Whether a send (manual or automatic) happened within [RECONNECT_CATCH_UP_MIN_AGE_MS]. */
+    private fun sentRecently(): Boolean =
+        lastSentTime != 0L &&
+            System.currentTimeMillis() - lastSentTime < RECONNECT_CATCH_UP_MIN_AGE_MS
+
     private fun markSendFailed() {
         _gpsState.update { it.copy(lastSendFailed = true) }
         logEvent(getString(R.string.log_gps_send_failed_no_fix))
@@ -590,5 +598,8 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         private const val LOCATION_TIMEOUT_MS = 10_000L
         private const val WRITE_TIMEOUT_MS = 10_000L
         private const val KEEP_ALIVE_MIN_AGE_MARGIN_MS = 5_000L
+
+        /** Skip the catch-up send on reconnect when a send happened within this window. */
+        private const val RECONNECT_CATCH_UP_MIN_AGE_MS = 15_000L
     }
 }
