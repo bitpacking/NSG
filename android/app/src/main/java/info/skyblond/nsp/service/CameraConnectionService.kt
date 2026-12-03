@@ -525,13 +525,16 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     // -------------------------------------------------------------------------
 
     private fun updateServiceState(newState: ConnectionState) {
+        val previous = _state.value
         _state.value = newState
-        NotificationHelper.update(
-            this,
-            notificationTitle(),
-            newState.label(this),
-            settingsRepository.notificationExitButtonEnabled()
-        )
+        if (previous != newState) {
+            NotificationHelper.update(
+                this,
+                notificationTitle(),
+                newState.label(this),
+                settingsRepository.notificationExitButtonEnabled()
+            )
+        }
     }
 
     /** Rebuilds the notification, e.g. after the exit-button setting changed. */
