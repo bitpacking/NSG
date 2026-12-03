@@ -16,6 +16,7 @@ object NotificationHelper {
     const val CHANNEL_ID = "camera_connection_channel"
     const val NOTIFICATION_ID = 1
     const val ACTION_SEND_NOW = "info.skyblond.nsp.SEND_NOW"
+    const val ACTION_EXIT = "info.skyblond.nsp.EXIT"
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -48,12 +49,21 @@ object NotificationHelper {
             },
             PendingIntent.FLAG_IMMUTABLE
         )
+        val exitIntent = PendingIntent.getService(
+            context,
+            1,
+            Intent(context, CameraConnectionService::class.java).apply {
+                action = ACTION_EXIT
+            },
+            PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(statusText)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(contentIntent)
             .addAction(R.drawable.ic_launcher_foreground, context.getString(R.string.action_send_now), sendNowIntent)
+            .addAction(R.drawable.ic_launcher_foreground, context.getString(R.string.action_exit_app), exitIntent)
             .setOngoing(true)
             .build()
     }

@@ -105,10 +105,18 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == NotificationHelper.ACTION_EXIT) {
+            userExitRequested = true
+            disconnect()
+            return START_NOT_STICKY
+        }
         if (intent?.action == NotificationHelper.ACTION_SEND_NOW) {
             sendGeoOnce()
             return START_STICKY
         }
+        // Any normal start (e.g. the UI starting the service again) re-enables the
+        // keep-alive behavior after an explicit exit.
+        userExitRequested = false
         startForegroundCompat()
         autoReconnectLastCamera()
         return START_STICKY
