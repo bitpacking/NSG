@@ -472,7 +472,11 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
      * giving up.
      */
     private fun startForegroundCompat() {
-        val notification = NotificationHelper.build(this, state.value.label(this))
+        val notification = NotificationHelper.build(
+            this,
+            state.value.label(this),
+            settingsRepository.notificationExitButtonEnabled()
+        )
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             startForeground(NotificationHelper.NOTIFICATION_ID, notification)
             return
@@ -511,7 +515,20 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
     private fun updateServiceState(newState: ConnectionState) {
         _state.value = newState
-        NotificationHelper.update(this, newState.label(this))
+        NotificationHelper.update(
+            this,
+            newState.label(this),
+            settingsRepository.notificationExitButtonEnabled()
+        )
+    }
+
+    /** Rebuilds the notification, e.g. after the exit-button setting changed. */
+    fun refreshNotification() {
+        NotificationHelper.update(
+            this,
+            state.value.label(this),
+            settingsRepository.notificationExitButtonEnabled()
+        )
     }
 
     private fun logEvent(message: String) {

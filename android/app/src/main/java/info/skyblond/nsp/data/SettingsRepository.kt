@@ -134,6 +134,14 @@ class SettingsRepository(context: Context) {
         prefs.edit().putInt(KEY_AUTO_SEND_INTERVAL, seconds).apply()
     }
 
+    /** Whether the foreground notification shows the exit action. */
+    fun notificationExitButtonEnabled(): Boolean =
+        prefs.getBoolean(KEY_NOTIFICATION_EXIT_BUTTON, true)
+
+    fun setNotificationExitButtonEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFICATION_EXIT_BUTTON, enabled).apply()
+    }
+
     /** Reconnect scanning pauses below this battery percentage while unplugged; 0 disables it. */
     fun scanPauseBatteryThreshold(): Int =
         prefs.getInt(KEY_SCAN_PAUSE_BATTERY, DEFAULT_SCAN_PAUSE_BATTERY)
@@ -175,6 +183,7 @@ class SettingsRepository(context: Context) {
         private const val MIN_AUTO_SEND_INTERVAL_SECONDS = 10
         private const val MAX_AUTO_SEND_INTERVAL_SECONDS = 600
         private const val KEY_SCAN_PAUSE_BATTERY = "scan_pause_battery_percent"
+        private const val KEY_NOTIFICATION_EXIT_BUTTON = "notification_exit_button"
         private const val DEFAULT_SCAN_PAUSE_BATTERY = 20
     }
 }

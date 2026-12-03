@@ -150,6 +150,7 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
     var chimeManualOnly by remember { mutableStateOf(settingsRepo.chimeManualOnly()) }
     var autoSendIntervalSeconds by remember { mutableStateOf(settingsRepo.autoSendIntervalSeconds()) }
     var scanPauseBatteryPercent by remember { mutableStateOf(settingsRepo.scanPauseBatteryThreshold()) }
+    var notificationExitButton by remember { mutableStateOf(settingsRepo.notificationExitButtonEnabled()) }
     var chimeSoundUri by remember { mutableStateOf(settingsRepo.chimeSoundUri()) }
     val chimeSoundName = remember(chimeSoundUri) {
         val uri = chimeSoundUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
@@ -269,6 +270,12 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
             onScanPauseBatteryChange = { percent ->
                 scanPauseBatteryPercent = percent
                 settingsRepo.setScanPauseBatteryThreshold(percent)
+            },
+            notificationExitButton = notificationExitButton,
+            onNotificationExitButtonChange = { enabled ->
+                notificationExitButton = enabled
+                settingsRepo.setNotificationExitButtonEnabled(enabled)
+                viewModel.refreshNotification()
             },
             onBack = { showAdvancedSettingsPage = false }
         )
@@ -863,6 +870,8 @@ private fun AdvancedSettingsPage(
     onAutoSendIntervalChange: (Int) -> Unit,
     scanPauseBatteryPercent: Int,
     onScanPauseBatteryChange: (Int) -> Unit,
+    notificationExitButton: Boolean,
+    onNotificationExitButtonChange: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
@@ -906,6 +915,12 @@ private fun AdvancedSettingsPage(
                 AutoSendIntervalRow(
                     selectedSeconds = autoSendIntervalSeconds,
                     onSelected = onAutoSendIntervalChange,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                HorizontalDivider()
+                NotificationExitSettingRow(
+                    enabled = notificationExitButton,
+                    onEnabledChange = onNotificationExitButtonChange,
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -1067,6 +1082,27 @@ private fun ChimeSettingRow(
             SettingHint(stringResource(R.string.chime_manual_only_support))
         }
         Switch(checked = manualOnly, onCheckedChange = onManualOnlyChange)
+    }
+}
+
+@Composable
+private fun NotificationExitSettingRow(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.notification_exit_button_label),
+                style = MaterialTheme.typography.bodyLarge
+            )
+            SettingHint(stringResource(R.string.notification_exit_button_support))
+        }
+        Switch(checked = enabled, onCheckedChange = onEnabledChange)
     }
 }
 

@@ -138,6 +138,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         service?.refreshLocationOnce()
     }
 
+    fun refreshNotification() {
+        service?.refreshNotification()
+    }
+
     fun onDisconnectClicked() {
         service?.disconnect()
         startedService = false

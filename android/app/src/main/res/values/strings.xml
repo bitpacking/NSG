@@ -71,12 +71,14 @@
     <string name="cd_refresh_location">Refresh location</string>
 
     <!-- Advanced settings -->
-    <string name="menu_advanced_settings_hint">Advanced settings</string>
-    <string name="advanced_settings_title">Advanced Settings</string>
+    <string name="menu_advanced_settings_hint">Settings</string>
+    <string name="advanced_settings_title">Settings</string>
     <string name="settings_section_chime_send">Chime &amp; sending</string>
-    <string name="settings_section_device_identity">Device identity</string>
+    <string name="settings_section_device_identity">Advanced settings</string>
     <string name="chime_manual_only_label">Chime only on manual sends</string>
     <string name="chime_manual_only_support">When off, successful automatic sends (including scheduled ones) also play the sound.</string>
+    <string name="notification_exit_button_label">Show exit button in notification</string>
+    <string name="notification_exit_button_support">When off, the notification keeps only the \"Send now\" action.</string>
     <string name="chime_sound_label">Sound</string>
     <string name="chime_sound_pick">Choose</string>
     <string name="chime_sound_support">Pick a system notification sound; it plays when a send succeeds.</string>

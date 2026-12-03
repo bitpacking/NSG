@@ -32,7 +32,7 @@ object NotificationHelper {
         }
     }
 
-    fun build(context: Context, statusText: String): Notification {
+    fun build(context: Context, statusText: String, showExitAction: Boolean): Notification {
         val contentIntent = PendingIntent.getActivity(
             context,
             0,
@@ -49,27 +49,34 @@ object NotificationHelper {
             },
             PendingIntent.FLAG_IMMUTABLE
         )
-        val exitIntent = PendingIntent.getService(
-            context,
-            1,
-            Intent(context, CameraConnectionService::class.java).apply {
-                action = ACTION_EXIT
-            },
-            PendingIntent.FLAG_IMMUTABLE
-        )
-        return NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(statusText)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentIntent(contentIntent)
             .addAction(R.drawable.ic_launcher_foreground, context.getString(R.string.action_send_now), sendNowIntent)
-            .addAction(R.drawable.ic_launcher_foreground, context.getString(R.string.action_exit_app), exitIntent)
+        if (showExitAction) {
+            val exitIntent = PendingIntent.getService(
+                context,
+                1,
+                Intent(context, CameraConnectionService::class.java).apply {
+                    action = ACTION_EXIT
+                },
+                PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                R.drawable.ic_launcher_foreground,
+                context.getString(R.string.action_exit_app),
+                exitIntent
+            )
+        }
+        return builder
             .setOngoing(true)
             .build()
     }
 
-    fun update(context: Context, statusText: String) {
+    fun update(context: Context, statusText: String, showExitAction: Boolean) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(NOTIFICATION_ID, build(context, statusText))
+        manager.notify(NOTIFICATION_ID, build(context, statusText, showExitAction))
     }
 }

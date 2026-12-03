@@ -69,12 +69,14 @@
     <string name="cd_refresh_location">刷新定位</string>
 
     <!-- Advanced settings -->
-    <string name="menu_advanced_settings_hint">高级设置</string>
-    <string name="advanced_settings_title">高级设置</string>
+    <string name="menu_advanced_settings_hint">设置</string>
+    <string name="advanced_settings_title">设置</string>
     <string name="settings_section_chime_send">提示与发送</string>
-    <string name="settings_section_device_identity">设备标识</string>
+    <string name="settings_section_device_identity">高级设置</string>
     <string name="chime_manual_only_label">仅在手动发送时提示</string>
     <string name="chime_manual_only_support">关闭时，自动发送（含定时发送）成功后也会播放提示音。</string>
+    <string name="notification_exit_button_label">在通知栏显示退出按钮</string>
+    <string name="notification_exit_button_support">关闭后通知栏只保留「立即发送」按钮。</string>
     <string name="chime_sound_label">提示音</string>
     <string name="chime_sound_pick">选择</string>
     <string name="chime_sound_support">从系统提示音中选择；发送成功时播放该声音。</string>
