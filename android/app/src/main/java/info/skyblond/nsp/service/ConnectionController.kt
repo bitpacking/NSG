@@ -39,15 +39,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-private const val TAG = "NikonPairingSession"
+private const val TAG = "ConnectionController"
 
 /**
- * Owns the Bluetooth pairing state machine: BLE scanning, the Nikon handshake,
+ * Owns the Bluetooth connection state machine: BLE scanning, the Nikon handshake,
  * classic discovery/bonding, saved-camera reconnects and SnapBridge ID
  * auto-extraction. The service stays a thin shell around it.
  */
 @SuppressLint("MissingPermission")
-class NikonPairingSession(
+class ConnectionController(
     private val context: Context,
     private val scope: CoroutineScope,
     private val settings: SettingsRepository,

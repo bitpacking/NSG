@@ -55,17 +55,17 @@ private const val TAG = "CameraConnectionService"
 /**
  * Foreground service shell: owns the lifecycle, the observable state,
  * and on-demand location fetches. All Bluetooth pairing logic lives in
- * [NikonPairingSession].
+ * [ConnectionController].
  */
 @SuppressLint("MissingPermission")
-class CameraConnectionService : Service(), NikonPairingSession.Host {
+class CameraConnectionService : Service(), ConnectionController.Host {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val binder = LocalBinder()
 
     private lateinit var settingsRepository: SettingsRepository
-    private lateinit var pairingSession: NikonPairingSession
+    private lateinit var connectionController: ConnectionController
 
     private var keepAliveJob: Job? = null
     private var geoTimeoutJob: Job? = null
@@ -93,16 +93,16 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     val defaultCameraName: StateFlow<String?> = _defaultCameraName.asStateFlow()
 
     val discoveredCameras: StateFlow<List<DiscoveredCamera>>
-        get() = pairingSession.discoveredCameras
+        get() = connectionController.discoveredCameras
 
     val currentCameraName: StateFlow<String?>
-        get() = pairingSession.currentCameraName
+        get() = connectionController.currentCameraName
 
     override fun onCreate() {
         super.onCreate()
         settingsRepository = SettingsRepository(this)
-        pairingSession = NikonPairingSession(this, serviceScope, settingsRepository, this)
-        pairingSession.registerReceivers()
+        connectionController = ConnectionController(this, serviceScope, settingsRepository, this)
+        connectionController.registerReceivers()
         _defaultCameraName.value = settingsRepository.defaultConnectCameraName()
         refreshSavedCameras()
         NotificationHelper.createChannel(this)
@@ -144,7 +144,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
     override fun onDestroy() {
         super.onDestroy()
-        pairingSession.dispose()
+        connectionController.dispose()
         keepAliveJob?.cancel()
         wakeSendTimeoutJob?.cancel()
         sendChime?.stop()
@@ -152,7 +152,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     }
 
     // -------------------------------------------------------------------------
-    // NikonPairingSession.Host
+    // ConnectionController.Host
     // -------------------------------------------------------------------------
 
     override fun currentState(): ConnectionState = state.value
@@ -207,7 +207,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         // The wake-then-send flow is complete; stop the wake timeout and clear the
         // session's manual-wake intent.
         wakeSendTimeoutJob?.cancel()
-        pairingSession.cancelManualWake()
+        connectionController.cancelManualWake()
         if (settingsRepository.chimeManualOnly() && reason != SendReason.MANUAL) return
         playSendChime()
     }
@@ -223,23 +223,23 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     // Public commands (delegated to the pairing session)
     // -------------------------------------------------------------------------
 
-    fun startPairingScan() = pairingSession.startPairingScan()
+    fun startPairingScan() = connectionController.startPairingScan()
 
-    fun stopScan() = pairingSession.stopScan()
+    fun stopScan() = connectionController.stopScan()
 
-    fun selectDiscoveredCamera(camera: DiscoveredCamera) = pairingSession.selectDiscoveredCamera(camera)
+    fun selectDiscoveredCamera(camera: DiscoveredCamera) = connectionController.selectDiscoveredCamera(camera)
 
     fun connectToSavedCamera(camera: PairedCamera, manual: Boolean = false) =
-        pairingSession.connectToSavedCamera(camera, manual)
+        connectionController.connectToSavedCamera(camera, manual)
 
     /** Re-evaluates a camera left in [ConnectionState.Sleeping] after a settings change. */
-    fun onWakeSettingChanged() = pairingSession.onWakeSettingChanged()
+    fun onWakeSettingChanged() = connectionController.onWakeSettingChanged()
 
-    fun startAutoExtract(camera: PairedCamera) = pairingSession.startAutoExtract(camera)
+    fun startAutoExtract(camera: PairedCamera) = connectionController.startAutoExtract(camera)
 
     fun disconnect() {
         serviceScope.launch {
-            pairingSession.disconnect()
+            connectionController.disconnect()
             geoTimeoutJob?.cancel()
             updateServiceState(ConnectionState.Idle)
             keepAliveJob?.cancel()
@@ -294,7 +294,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
      */
     private fun beginManualWake() {
         if (sendCoordinator.isWakeSendActive) return
-        if (!pairingSession.requestManualWake()) {
+        if (!connectionController.requestManualWake()) {
             logEvent(getString(R.string.log_no_saved_camera_to_wake))
             markSendFailed()
             return
@@ -305,7 +305,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         wakeSendTimeoutJob = serviceScope.launch {
             delay(SendCoordinator.MANUAL_WAKE_SEND_TIMEOUT_MS)
             if (sendCoordinator.onWakeTimedOut() != null) {
-                pairingSession.cancelManualWake()
+                connectionController.cancelManualWake()
                 logEvent(getString(R.string.log_manual_send_wake_timeout))
                 markSendFailed()
             }
@@ -315,7 +315,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     /** Reports a manual wake-send that connected but could not complete. */
     private fun reportSendFailure() {
         wakeSendTimeoutJob?.cancel()
-        pairingSession.cancelManualWake()
+        connectionController.cancelManualWake()
         val reason = if (state.value == ConnectionState.Ready) {
             R.string.log_gps_send_failed_no_fix
         } else {
@@ -476,14 +476,14 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     private fun writeGeoPayload(payload: ByteArray): Boolean {
         if (state.value != ConnectionState.Ready) return false
         if (sendCoordinator.beginWrite() == null) return false
-        if (!pairingSession.writeGeo(payload)) {
+        if (!connectionController.writeGeo(payload)) {
             // The link refused the write outright, so no callback or timeout will ever
             // report it. The session may already have recovered from an emitted BLE
             // error; otherwise treat the link as dead here.
             sendCoordinator.onWriteFailed(SendFailure.WRITE_REJECTED)
             logEvent(getString(R.string.log_gps_write_not_queued))
             if (state.value == ConnectionState.Ready) {
-                pairingSession.handleGeoWriteTimeout()
+                connectionController.handleGeoWriteTimeout()
             }
             return false
         }
@@ -500,7 +500,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
                 // A silent write usually means the link is half-dead; let the session
                 // tear it down and start the reconnect scan instead of flipping back to
                 // Ready, which would just retry forever on the same dead link.
-                if (!pairingSession.handleGeoWriteTimeout()) {
+                if (!connectionController.handleGeoWriteTimeout()) {
                     updateServiceState(ConnectionState.Ready)
                 }
             }
