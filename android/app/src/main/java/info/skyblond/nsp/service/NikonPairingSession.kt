@@ -91,6 +91,8 @@ class NikonPairingSession(
     private var reconnectScanRetryJob: Job? = null
     private var reconnectScanAttempts = 0
     private var reconnectScanPausedLogged = false
+    private var disconnectReconnectJob: Job? = null
+    private var disconnectRequested = false
     private var adoptedDeviceId: Long? = null
     private var lastAdvertisedDevice: Long? = null
     private var stage1RetryCount = 0
@@ -230,6 +232,9 @@ class NikonPairingSession(
 
     fun startPairingScan() {
         scope.launch {
+            disconnectReconnectJob?.cancel()
+            disconnectReconnectJob = null
+            disconnectRequested = false
             pairingMode = PairingMode.NEW
             savedCamera = null
             adoptedDeviceId = null
@@ -287,6 +292,9 @@ class NikonPairingSession(
         scope.launch {
             Log.d(TAG, "selectDiscoveredCamera: ${camera.name} [${camera.address}]")
             stopScan()
+            disconnectReconnectJob?.cancel()
+            disconnectReconnectJob = null
+            disconnectRequested = false
             _currentCameraName.value = camera.name
             pairingMode = PairingMode.NEW
             savedCamera = null
@@ -340,6 +348,9 @@ class NikonPairingSession(
     fun connectToSavedCamera(camera: PairedCamera) {
         scope.launch {
             Log.d(TAG, "connectToSavedCamera: ${camera.name} [${camera.address}]")
+            disconnectReconnectJob?.cancel()
+            disconnectReconnectJob = null
+            disconnectRequested = false
             _currentCameraName.value = camera.name
             pairingMode = PairingMode.RECONNECT
             savedCamera = camera
@@ -560,6 +571,22 @@ class NikonPairingSession(
         }
     }
 
+    /**
+     * Restarts the reconnect scan after the link unexpectedly dropped (camera powered
+     * off, out of range, radio glitch). Skipped when the user disconnected on purpose.
+     */
+    private fun scheduleReconnectAfterDisconnect(camera: PairedCamera) {
+        disconnectReconnectJob?.cancel()
+        host.log(context.getString(R.string.log_camera_lost_reconnecting))
+        disconnectReconnectJob = scope.launch {
+            delay(RECONNECT_AFTER_DISCONNECT_DELAY_MS)
+            if (disconnectRequested) return@launch
+            if (savedCamera?.address != camera.address) return@launch
+            if (host.currentState() !is ConnectionState.Error) return@launch
+            startReconnectScan(camera)
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private fun startReconnectScan(camera: PairedCamera) {
         if (shouldPauseScanForBattery()) {
@@ -725,6 +752,9 @@ class NikonPairingSession(
 
     /** Tears down the session (BLE, scans, timers); the service keeps its own cleanup. */
     fun disconnect() {
+        disconnectRequested = true
+        disconnectReconnectJob?.cancel()
+        disconnectReconnectJob = null
         if (autoExtractActive) {
             autoExtractActive = false
             autoExtractQueue.clear()
@@ -797,7 +827,14 @@ class NikonPairingSession(
                     } else if (reconnectScanCallback != null) {
                         Log.d(TAG, "Disconnected while reconnect scan in flight - keeping state")
                     } else {
+                        val previous = host.currentState()
                         host.updateState(ConnectionState.Error(context.getString(R.string.error_camera_disconnected)))
+                        val camera = savedCamera
+                        if (!disconnectRequested && camera != null &&
+                            (previous is ConnectionState.Ready || previous is ConnectionState.Busy)
+                        ) {
+                            scheduleReconnectAfterDisconnect(camera)
+                        }
                     }
                     host.onSessionDisconnected()
                 }
@@ -1413,5 +1450,6 @@ class NikonPairingSession(
         const val RECONNECT_SCAN_RETRY_DELAY_MS = 5_000L
         const val RECONNECT_SCAN_BATTERY_RECHECK_MS = 60_000L
         const val RECONNECT_SCAN_RETRY_LOG_EVERY = 6
+        const val RECONNECT_AFTER_DISCONNECT_DELAY_MS = 2_000L
     }
 }
