@@ -25,6 +25,7 @@
     <string name="state_bonding">Classic bonding...</string>
     <string name="state_ready">Ready</string>
     <string name="state_busy">Busy</string>
+    <string name="state_sleeping">Camera sleeping</string>
     <string name="state_error_prefix">"Error: "</string>
 
     <!-- Permissions / Bluetooth gate -->
@@ -98,6 +99,8 @@
     <string name="fixed_device_id_placeholder">e.g. 445D4B24 or 445D4B24981064F7; 16 hex = device+nonce</string>
     <string name="fixed_device_id_support">Enter SnapBridge\'s full ID (16 hex = device+nonce) to switch seamlessly; 8 hex fixes only the device ID</string>
     <string name="settings_section_scan_battery">Bluetooth scanning &amp; battery</string>
+    <string name="wake_in_deep_sleep_label">Wake camera from sleep</string>
+    <string name="wake_in_deep_sleep_support">When off, a sleeping camera is left alone until you send manually. When on, the camera is woken at the auto-send interval.</string>
     <string name="scan_pause_battery_label">Pause reconnect scanning below</string>
     <string name="scan_pause_battery_support">While disconnected, reconnect scanning pauses below this battery level and resumes when charging or back above it.</string>
     <string name="scan_pause_battery_off">Off</string>
@@ -133,6 +136,9 @@
     <string name="log_multiple_cameras_no_default">Multiple cameras saved with no startup default; skipping auto-connect</string>
     <string name="log_service_reconnect">Service restarted; reconnecting %1$s</string>
     <string name="log_reconnect_scan_battery_paused">Battery low; reconnect scanning paused until charging or back above the set level</string>
+    <string name="log_camera_deep_sleep">Camera is sleeping; not connecting (enable \"Wake camera from sleep\" to send automatically)</string>
+    <string name="log_manual_send_waking">Waking the camera for a manual send...</string>
+    <string name="log_manual_send_wake_timeout">Waking the camera timed out; send failed</string>
 
     <!-- Pairing session logs -->
     <string name="log_scan_failed">Scan failed: %1$d</string>

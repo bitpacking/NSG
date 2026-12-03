@@ -12,6 +12,9 @@ sealed class ConnectionState {
     data object Bonding : ConnectionState()
     data object Ready : ConnectionState()
     data object Busy : ConnectionState()
+
+    /** Camera advertises deep sleep and wake-in-sleep is disabled; waiting for it to wake. */
+    data object Sleeping : ConnectionState()
     data class Error(val reason: String) : ConnectionState()
 
     fun label(context: Context): String = when (this) {
@@ -23,6 +26,7 @@ sealed class ConnectionState {
         is Bonding -> context.getString(R.string.state_bonding)
         is Ready -> context.getString(R.string.state_ready)
         is Busy -> context.getString(R.string.state_busy)
+        is Sleeping -> context.getString(R.string.state_sleeping)
         is Error -> context.getString(R.string.state_error_prefix) + reason
     }
 }

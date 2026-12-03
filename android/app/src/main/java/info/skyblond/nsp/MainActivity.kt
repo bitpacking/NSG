@@ -151,6 +151,7 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
     var chimeManualOnly by remember { mutableStateOf(settingsRepo.chimeManualOnly()) }
     var autoSendIntervalSeconds by remember { mutableStateOf(settingsRepo.autoSendIntervalSeconds()) }
     var scanPauseBatteryPercent by remember { mutableStateOf(settingsRepo.scanPauseBatteryThreshold()) }
+    var wakeInDeepSleep by remember { mutableStateOf(settingsRepo.wakeInDeepSleep()) }
     var notificationExitButton by remember { mutableStateOf(settingsRepo.notificationExitButtonEnabled()) }
     var chimeSoundUri by remember { mutableStateOf(settingsRepo.chimeSoundUri()) }
     val chimeSoundName = remember(chimeSoundUri) {
@@ -272,6 +273,12 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
                 scanPauseBatteryPercent = percent
                 settingsRepo.setScanPauseBatteryThreshold(percent)
             },
+            wakeInDeepSleep = wakeInDeepSleep,
+            onWakeInDeepSleepChange = { enabled ->
+                wakeInDeepSleep = enabled
+                settingsRepo.setWakeInDeepSleep(enabled)
+                viewModel.onWakeInDeepSleepChanged()
+            },
             notificationExitButton = notificationExitButton,
             onNotificationExitButtonChange = { enabled ->
                 notificationExitButton = enabled
@@ -325,7 +332,9 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
     val sendCard: @Composable (Modifier) -> Unit = { modifier ->
         SendCard(
             gps = uiState.gpsState,
-            sendEnabled = uiState.connectionState is ConnectionState.Ready,
+            // Manual send is always available unless a send is already in flight or the
+            // connection is mid-handshake; it wakes and reconnects as needed.
+            sendEnabled = uiState.connectionState !is ConnectionState.Busy && !connectionInProgress,
             onSend = { viewModel.onSendClicked() },
             modifier = modifier
         )
@@ -697,6 +706,7 @@ private fun connectionStatusColor(state: ConnectionState): Color = when (state) 
     is ConnectionState.Error -> MaterialTheme.colorScheme.error
     is ConnectionState.Busy -> MaterialTheme.colorScheme.primary
     is ConnectionState.Idle -> MaterialTheme.colorScheme.outline
+    is ConnectionState.Sleeping -> MaterialTheme.colorScheme.outline
     else -> inProgressColor()
 }
 
@@ -871,6 +881,8 @@ private fun AdvancedSettingsPage(
     onAutoSendIntervalChange: (Int) -> Unit,
     scanPauseBatteryPercent: Int,
     onScanPauseBatteryChange: (Int) -> Unit,
+    wakeInDeepSleep: Boolean,
+    onWakeInDeepSleepChange: (Boolean) -> Unit,
     notificationExitButton: Boolean,
     onNotificationExitButtonChange: (Boolean) -> Unit,
     onBack: () -> Unit
@@ -928,6 +940,12 @@ private fun AdvancedSettingsPage(
                 )
             }
             SettingsSectionCard(title = stringResource(R.string.settings_section_scan_battery)) {
+                WakeInDeepSleepSettingRow(
+                    enabled = wakeInDeepSleep,
+                    onEnabledChange = onWakeInDeepSleepChange,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                HorizontalDivider()
                 ScanPauseBatteryRow(
                     selectedPercent = scanPauseBatteryPercent,
                     onSelected = onScanPauseBatteryChange,
@@ -1101,6 +1119,27 @@ private fun ChimeSettingRow(
             SettingHint(stringResource(R.string.chime_manual_only_support))
         }
         Switch(checked = manualOnly, onCheckedChange = onManualOnlyChange)
+    }
+}
+
+@Composable
+private fun WakeInDeepSleepSettingRow(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.wake_in_deep_sleep_label),
+                style = MaterialTheme.typography.bodyLarge
+            )
+            SettingHint(stringResource(R.string.wake_in_deep_sleep_support))
+        }
+        Switch(checked = enabled, onCheckedChange = onEnabledChange)
     }
 }
 

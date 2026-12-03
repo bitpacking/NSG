@@ -8,6 +8,23 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.Random
 
+/**
+ * Parsed Nikon (company 0x0399) manufacturer data: the controller device ID the camera
+ * expects plus the LSS status flags byte that follows it.
+ */
+data class NikonAdvertisement(
+    val deviceId: Long,
+    private val flags: Byte?
+) {
+    /** LSS flags bit0: the camera is in deep sleep. */
+    val deepSleep: Boolean get() = flags != null && (flags.toInt() and 0x01) != 0
+
+    /** LSS flags bit3: the camera can be woken by a plain connection. */
+    val quickWakeUp: Boolean get() = flags != null && (flags.toInt() and 0x08) != 0
+}
+
+private const val NIKON_COMPANY_ID = 0x0399
+
 /** Small, dependency-free helpers shared by the pairing session and the service. */
 object BleHelpers {
     const val DEFAULT_CONTROLLER_NAME = "nsg-poc"
@@ -65,32 +82,47 @@ object BleHelpers {
 
     /**
      * Nikon cameras advertise the controller device ID they expect in manufacturer data:
-     * company 0x0399 (Nikon) + 4-byte little-endian device ID. Returns null when absent.
+     * company 0x0399 (Nikon) + 4-byte little-endian device ID, optionally followed by the
+     * LSS flags byte. ScanRecord strips the company ID, so the payload starts at the ID.
+     * Returns null when absent.
      */
-    fun extractAdvertisedDeviceId(record: ScanRecord?): Long? {
+    fun parseNikonAdvertisement(record: ScanRecord?): NikonAdvertisement? {
         val data = record?.manufacturerSpecificData ?: return null
         for (i in 0 until data.size()) {
-            if (data.keyAt(i) != 0x0399) continue
+            if (data.keyAt(i) != NIKON_COMPANY_ID) continue
             val bytes = data.get(data.keyAt(i)) ?: continue
-            if (bytes.size < 4) return null
-            return ((bytes[0].toLong() and 0xFF) or
-                    ((bytes[1].toLong() and 0xFF) shl 8) or
-                    ((bytes[2].toLong() and 0xFF) shl 16) or
-                    ((bytes[3].toLong() and 0xFF) shl 24)) and 0xFFFFFFFFL
+            return parseAdvertisement(bytes, deviceIdOffset = 0, flagsOffset = 4)
         }
         return null
     }
 
     /** Parses the flattened manufacturer data held by [info.skyblond.nsp.data.DiscoveredCamera]. */
-    fun extractAdvertisedDeviceId(data: ByteArray?): Long? {
+    fun parseNikonAdvertisement(data: ByteArray?): NikonAdvertisement? {
         if (data == null || data.size < 6) return null
-        val company = (data[0].toLong() and 0xFF) or ((data[1].toLong() and 0xFF) shl 8)
-        if (company != 0x0399L) return null
-        return ((data[2].toLong() and 0xFF) or
-                ((data[3].toLong() and 0xFF) shl 8) or
-                ((data[4].toLong() and 0xFF) shl 16) or
-                ((data[5].toLong() and 0xFF) shl 24)) and 0xFFFFFFFFL
+        val company = (data[0].toInt() and 0xFF) or ((data[1].toInt() and 0xFF) shl 8)
+        if (company != NIKON_COMPANY_ID) return null
+        return parseAdvertisement(data, deviceIdOffset = 2, flagsOffset = 6)
     }
+
+    private fun parseAdvertisement(
+        data: ByteArray,
+        deviceIdOffset: Int,
+        flagsOffset: Int
+    ): NikonAdvertisement? {
+        if (data.size < deviceIdOffset + 4) return null
+        val id = ((data[deviceIdOffset].toLong() and 0xFF) or
+                ((data[deviceIdOffset + 1].toLong() and 0xFF) shl 8) or
+                ((data[deviceIdOffset + 2].toLong() and 0xFF) shl 16) or
+                ((data[deviceIdOffset + 3].toLong() and 0xFF) shl 24)) and 0xFFFFFFFFL
+        val flags = if (data.size > flagsOffset) data[flagsOffset] else null
+        return NikonAdvertisement(id, flags)
+    }
+
+    fun extractAdvertisedDeviceId(record: ScanRecord?): Long? =
+        parseNikonAdvertisement(record)?.deviceId
+
+    fun extractAdvertisedDeviceId(data: ByteArray?): Long? =
+        parseNikonAdvertisement(data)?.deviceId
 }
 
 fun ByteArray.toHex(): String =

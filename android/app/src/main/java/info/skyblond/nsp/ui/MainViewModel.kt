@@ -142,6 +142,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         service?.refreshNotification()
     }
 
+    /** Called after the wake-in-deep-sleep setting changes so the service reacts at once. */
+    fun onWakeInDeepSleepChanged() {
+        service?.onWakeSettingChanged()
+    }
+
     fun onDisconnectClicked() {
         service?.disconnect()
         startedService = false
@@ -163,7 +168,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onSavedCameraSelected(camera: PairedCamera) {
         ensureServiceStarted()
-        service?.connectToSavedCamera(camera)
+        // The user picked this camera, so a sleeping one should be woken.
+        service?.connectToSavedCamera(camera, manual = true)
         _uiState.update { it.copy(showSavedDialog = false) }
     }
 

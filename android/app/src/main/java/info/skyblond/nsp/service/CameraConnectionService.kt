@@ -69,6 +69,9 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     private var sendJob: Job? = null
     private var sendChime: Ringtone? = null
     private var pendingManualSend = false
+    /** A manual send is waiting on the camera to wake and connect. */
+    private var pendingWakeSend = false
+    private var wakeSendTimeoutJob: Job? = null
 
     private val locationMutex = Mutex()
 
@@ -143,6 +146,7 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
         super.onDestroy()
         pairingSession.dispose()
         keepAliveJob?.cancel()
+        wakeSendTimeoutJob?.cancel()
         sendChime?.stop()
         serviceScope.cancel()
     }
@@ -167,6 +171,26 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
     override fun onSessionReady() {
         startKeepAlive()
+        // A manual wake, or an auto wake that was due when the camera was sleeping,
+        // must send right away: the minimum-age check only protects plain catch-up.
+        val dueAutoSend = !pendingWakeSend &&
+            settingsRepository.wakeInDeepSleep() && isAutoSendDue()
+        if (pendingWakeSend || dueAutoSend) {
+            serviceScope.launch {
+                val location = fetchLocation(LOCATION_TIMEOUT_MS)
+                if (location != null && state.value == ConnectionState.Ready &&
+                    (pendingWakeSend || dueAutoSend)
+                ) {
+                    sendGeo(location, manual = pendingWakeSend)
+                    if (pendingWakeSend) logEvent(getString(R.string.log_gps_sent_manually))
+                } else if (pendingWakeSend) {
+                    // The wake timeout may have already failed this send; only report
+                    // again when the pending flag is still set (no fix or early drop).
+                    failPendingWakeSend()
+                }
+            }
+            return
+        }
         // Catch up a send missed while disconnected, unless the camera was just
         // fed (manually or automatically); the keep-alive loop covers that case.
         if (sentRecently()) return
@@ -187,8 +211,21 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     override fun onGeoWriteSuccess() {
         val manual = pendingManualSend
         pendingManualSend = false
+        // The wake-then-send flow is complete; stop the wake timeout and clear the
+        // session's manual-wake intent.
+        if (pendingWakeSend) {
+            pendingWakeSend = false
+            wakeSendTimeoutJob?.cancel()
+            pairingSession.cancelManualWake()
+        }
         if (settingsRepository.chimeManualOnly() && !manual) return
         playSendChime()
+    }
+
+    override fun isAutoSendDue(): Boolean {
+        val intervalMs = settingsRepository.autoSendIntervalSeconds() * 1_000L
+        return lastSentTime == 0L ||
+            System.currentTimeMillis() - lastSentTime >= intervalMs
     }
 
     // -------------------------------------------------------------------------
@@ -201,7 +238,11 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
     fun selectDiscoveredCamera(camera: DiscoveredCamera) = pairingSession.selectDiscoveredCamera(camera)
 
-    fun connectToSavedCamera(camera: PairedCamera) = pairingSession.connectToSavedCamera(camera)
+    fun connectToSavedCamera(camera: PairedCamera, manual: Boolean = false) =
+        pairingSession.connectToSavedCamera(camera, manual)
+
+    /** Re-evaluates a camera left in [ConnectionState.Sleeping] after a settings change. */
+    fun onWakeSettingChanged() = pairingSession.onWakeSettingChanged()
 
     fun startAutoExtract(camera: PairedCamera) = pairingSession.startAutoExtract(camera)
 
@@ -213,6 +254,8 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
             keepAliveJob?.cancel()
             sendJob?.cancel()
             pendingManualSend = false
+            pendingWakeSend = false
+            wakeSendTimeoutJob?.cancel()
             _gpsState.update { it.copy(locating = false) }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -230,23 +273,59 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
     fun sendGeoOnce() {
         if (sendJob?.isActive == true) return
         sendJob = serviceScope.launch {
-            if (state.value != ConnectionState.Ready) {
-                logEvent(getString(R.string.log_not_ready_cannot_send_gps))
-                return@launch
+            if (state.value == ConnectionState.Ready) {
+                // Always fetch a fresh fix first; a stale cached fix is not good enough.
+                val location = fetchLocation(LOCATION_TIMEOUT_MS)
+                if (state.value != ConnectionState.Ready) {
+                    logEvent(getString(R.string.log_not_ready_cannot_send_gps))
+                    return@launch
+                }
+                if (location != null) {
+                    sendGeo(location, manual = true)
+                    logEvent(getString(R.string.log_gps_sent_manually))
+                } else {
+                    markSendFailed()
+                }
+            } else if (state.value !is ConnectionState.Busy) {
+                // Not connected: a manual send always attempts a wake, even when
+                // wake-in-deep-sleep is off. A dead camera surfaces as a timeout.
+                beginManualWake()
             }
-            // Always fetch a fresh fix first; a stale cached fix is not good enough.
-            val location = fetchLocation(LOCATION_TIMEOUT_MS)
-            if (state.value != ConnectionState.Ready) {
-                logEvent(getString(R.string.log_not_ready_cannot_send_gps))
-                return@launch
-            }
-            if (location != null) {
-                sendGeo(location, manual = true)
-                logEvent(getString(R.string.log_gps_sent_manually))
-            } else {
+        }
+    }
+
+    /**
+     * Starts a user-initiated wake-and-send. The session scans/connects with the
+     * manual-wake flag set, and [onSessionReady] sends as soon as the camera is up.
+     * If nothing connects within [WAKE_SEND_TIMEOUT_MS] the send is reported failed.
+     */
+    private fun beginManualWake() {
+        if (pendingWakeSend) return
+        if (!pairingSession.requestManualWake()) {
+            markSendFailed()
+            return
+        }
+        pendingWakeSend = true
+        logEvent(getString(R.string.log_manual_send_waking))
+        wakeSendTimeoutJob?.cancel()
+        wakeSendTimeoutJob = serviceScope.launch {
+            delay(WAKE_SEND_TIMEOUT_MS)
+            if (pendingWakeSend) {
+                pendingWakeSend = false
+                pairingSession.cancelManualWake()
+                logEvent(getString(R.string.log_manual_send_wake_timeout))
                 markSendFailed()
             }
         }
+    }
+
+    /** Aborts a pending wake-send because a fresh fix could not be obtained. */
+    private fun failPendingWakeSend() {
+        if (!pendingWakeSend) return
+        pendingWakeSend = false
+        wakeSendTimeoutJob?.cancel()
+        pairingSession.cancelManualWake()
+        markSendFailed()
     }
 
     /** Set or clear the startup default camera. */
@@ -619,5 +698,8 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
         /** Skip the catch-up send on reconnect when a send happened within this window. */
         private const val RECONNECT_CATCH_UP_MIN_AGE_MS = 15_000L
+
+        /** How long a manual send waits for the camera to wake and connect before failing. */
+        private const val WAKE_SEND_TIMEOUT_MS = 45_000L
     }
 }

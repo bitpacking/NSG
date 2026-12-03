@@ -151,6 +151,16 @@ class SettingsRepository(context: Context) {
         prefs.edit().putInt(KEY_SCAN_PAUSE_BATTERY, percent.coerceIn(0, 100)).apply()
     }
 
+    /**
+     * When true, a camera that advertises deep sleep is woken by connecting at the
+     * auto-send interval. When false, the app leaves a sleeping camera alone.
+     */
+    fun wakeInDeepSleep(): Boolean = prefs.getBoolean(KEY_WAKE_IN_DEEP_SLEEP, false)
+
+    fun setWakeInDeepSleep(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_WAKE_IN_DEEP_SLEEP, enabled).apply()
+    }
+
     fun removeCamera(camera: PairedCamera) {
         val current = loadSavedCameras().toMutableList()
         current.removeAll { it.name == camera.name }
@@ -184,6 +194,7 @@ class SettingsRepository(context: Context) {
         private const val MAX_AUTO_SEND_INTERVAL_SECONDS = 3600
         private const val KEY_SCAN_PAUSE_BATTERY = "scan_pause_battery_percent"
         private const val KEY_NOTIFICATION_EXIT_BUTTON = "notification_exit_button"
+        private const val KEY_WAKE_IN_DEEP_SLEEP = "wake_in_deep_sleep"
         private const val DEFAULT_SCAN_PAUSE_BATTERY = 20
     }
 }
