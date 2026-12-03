@@ -18,9 +18,11 @@ import info.skyblond.nsp.ble.protocol.SnapBridgeIdSolver
 import info.skyblond.nsp.data.DiscoveredCamera
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.data.SettingsRepository
+import info.skyblond.nsp.service.connection.ConnectIntent
 import info.skyblond.nsp.service.connection.RetryPolicy
 import info.skyblond.nsp.service.connection.ScanMode
 import info.skyblond.nsp.service.connection.ScanPolicy
+import info.skyblond.nsp.service.connection.WakeIntent
 import info.skyblond.nsp.service.pairing.ClassicBonding
 import info.skyblond.nsp.service.pairing.NikonHandshake
 import kotlinx.coroutines.CoroutineScope
@@ -71,7 +73,7 @@ class NikonPairingSession(
     private var currentDevice: BluetoothDevice? = null
     private var savedCamera: PairedCamera? = null
     private var controllerName: String = BleHelpers.DEFAULT_CONTROLLER_NAME
-    private var pairingMode = PairingMode.NEW
+    private var intent: ConnectIntent = ConnectIntent.PairNew
     private var reconnectScanCallback: ScanCallback? = null
     private var reconnectScanTimeoutJob: Job? = null
     private var reconnectScanRetryJob: Job? = null
@@ -86,8 +88,6 @@ class NikonPairingSession(
     private var autoExtractCamera: PairedCamera? = null
     private val autoExtractQueue = ArrayDeque<SnapBridgeIdSolver.Candidate>()
     private var autoExtractOriginalFixedId: String? = null
-    /** Set while a user-initiated send must wake a sleeping camera regardless of settings. */
-    private var manualWakeRequested = false
     private var lastAutoWakeAttempt = 0L
 
     private val _discoveredCameras = MutableStateFlow<List<DiscoveredCamera>>(emptyList())
@@ -184,11 +184,30 @@ class NikonPairingSession(
 
     override fun currentBleDevice(): BluetoothDevice? = currentDevice
 
-    override fun isNewPairing(): Boolean = pairingMode == PairingMode.NEW
+    override fun isNewPairing(): Boolean = intent is ConnectIntent.PairNew
 
     override fun isHandshakeFinished(): Boolean = handshake.isFinished
 
     override fun disconnectBleForPairing() = transport.disconnect()
+
+    /** True while a user-initiated reconnect may wake a sleeping camera. */
+    private val isManualWake: Boolean
+        get() = (intent as? ConnectIntent.Reconnect)?.wake == WakeIntent.MANUAL
+
+    /** Keeps the saved camera and the reconnect intent's camera snapshot in sync. */
+    private fun updateSavedCamera(camera: PairedCamera?) {
+        savedCamera = camera
+        val current = intent
+        if (current is ConnectIntent.Reconnect && camera != null) {
+            intent = current.copy(camera = camera)
+        }
+    }
+
+    /** Changes the wake mode of an in-flight reconnect; other intents are left alone. */
+    private fun updateWake(wake: WakeIntent) {
+        val current = intent as? ConnectIntent.Reconnect ?: return
+        intent = current.copy(wake = wake)
+    }
 
     // -------------------------------------------------------------------------
     // Public commands (delegated from the service)
@@ -199,8 +218,7 @@ class NikonPairingSession(
             disconnectReconnectJob?.cancel()
             disconnectReconnectJob = null
             disconnectRequested = false
-            manualWakeRequested = false
-            pairingMode = PairingMode.NEW
+            intent = ConnectIntent.PairNew
             savedCamera = null
             adoptedDeviceId = null
             _discoveredCameras.value = emptyList()
@@ -276,18 +294,23 @@ class NikonPairingSession(
         if (current is ConnectionState.Ready || current is ConnectionState.Busy) return true
         val camera = savedCamera ?: settings.lastUsedCamera()
         if (camera == null) return false
-        manualWakeRequested = true
         val midHandshake = current is ConnectionState.Connecting ||
             current is ConnectionState.Discovering ||
             current is ConnectionState.Pairing ||
             current is ConnectionState.Bonding
-        if (midHandshake) return true
+        if (midHandshake) {
+            updateWake(WakeIntent.MANUAL)
+            return true
+        }
+        // Mark an in-flight reconnect as manual before the coroutine runs, so a
+        // scan callback that lands in between already sees the wake request.
+        updateWake(WakeIntent.MANUAL)
         scope.launch {
             disconnectReconnectJob?.cancel()
             disconnectReconnectJob = null
             disconnectRequested = false
-            pairingMode = PairingMode.RECONNECT
-            savedCamera = camera
+            intent = ConnectIntent.Reconnect(camera, WakeIntent.MANUAL)
+            updateSavedCamera(camera)
             _currentCameraName.value = camera.name
             reconnectScanAttempts = 0
             startReconnectScan(camera)
@@ -297,7 +320,7 @@ class NikonPairingSession(
 
     /** Clears a pending manual wake once the service gives up or finishes the send. */
     fun cancelManualWake() {
-        manualWakeRequested = false
+        updateWake(WakeIntent.NONE)
     }
 
     /** Re-evaluates a sleeping camera after the wake-in-deep-sleep setting changed. */
@@ -315,9 +338,8 @@ class NikonPairingSession(
             disconnectReconnectJob?.cancel()
             disconnectReconnectJob = null
             disconnectRequested = false
-            manualWakeRequested = false
             _currentCameraName.value = camera.name
-            pairingMode = PairingMode.NEW
+            intent = ConnectIntent.PairNew
             savedCamera = null
             reconnectRetryCount = 0
             ensureSpoofName()
@@ -371,15 +393,17 @@ class NikonPairingSession(
      * in which case a sleeping camera is woken even if wake-in-deep-sleep is off.
      */
     fun connectToSavedCamera(camera: PairedCamera, manual: Boolean = false) {
-        manualWakeRequested = manual
+        intent = ConnectIntent.Reconnect(
+            camera,
+            if (manual) WakeIntent.MANUAL else WakeIntent.NONE
+        )
         scope.launch {
             Log.d(TAG, "connectToSavedCamera: ${camera.name} [${camera.address}]")
             disconnectReconnectJob?.cancel()
             disconnectReconnectJob = null
             disconnectRequested = false
             _currentCameraName.value = camera.name
-            pairingMode = PairingMode.RECONNECT
-            savedCamera = camera
+            updateSavedCamera(camera)
             adoptedDeviceId = null
             reconnectRetryCount = 0
             reconnectScanAttempts = 0
@@ -428,7 +452,7 @@ class NikonPairingSession(
                 return@launch
             }
             _currentCameraName.value = camera.name
-            manualWakeRequested = false
+            intent = ConnectIntent.AutoExtract(camera)
             autoExtractCamera = camera
             autoExtractActive = true
             autoExtractQueue.clear()
@@ -518,6 +542,7 @@ class NikonPairingSession(
             )
             return
         }
+        intent = ConnectIntent.AutoExtract(camera)
         // Remember the previous fixed ID so we can restore it if every candidate is rejected.
         autoExtractOriginalFixedId = settings.fixedDeviceIdRaw()
         autoExtractQueue.clear()
@@ -565,8 +590,9 @@ class NikonPairingSession(
         }
         host.log(context.getString(R.string.log_testing_candidate, candidate.fixedIdentityHex, BleHelpers.formatTimestamp(candidate.seed)))
         settings.setFixedDeviceId(candidate.deviceIdHex)
-        pairingMode = PairingMode.RECONNECT
-        savedCamera = camera
+        val wake = (intent as? ConnectIntent.Reconnect)?.wake ?: WakeIntent.NONE
+        intent = ConnectIntent.Reconnect(camera, wake)
+        updateSavedCamera(camera)
         adoptedDeviceId = null
         controllerName = settings.spoofControllerName() ?: BleHelpers.DEFAULT_CONTROLLER_NAME
         currentDevice = remoteDevice(camera.address)
@@ -587,7 +613,7 @@ class NikonPairingSession(
     /** True when a threshold is set and the phone is below it while unplugged. */
     private fun shouldPauseScanForBattery(): Boolean =
         ScanPolicy.shouldPauseForBattery(
-            isManualWake = manualWakeRequested,
+            isManualWake = this.isManualWake,
             threshold = settings.scanPauseBatteryThreshold(),
             batteryPercent = BatteryStatus.percent(context),
             isCharging = BatteryStatus.isCharging(context)
@@ -732,7 +758,7 @@ class NikonPairingSession(
                         val adopted = camera.copy(device = advertised)
                         settings.saveCamera(adopted)
                         host.refreshSavedCameras()
-                        savedCamera = adopted
+                        updateSavedCamera(adopted)
                     }
                 }
 
@@ -742,7 +768,7 @@ class NikonPairingSession(
                 // wakes on its own. A plain connection wakes the camera whether or not
                 // it supports quick-wake, so both fall through to the normal connect path.
                 if (advertisement != null && advertisement.deepSleep) {
-                    val allowWake = manualWakeRequested || autoWakeAllowed()
+                    val allowWake = isManualWake || autoWakeAllowed()
                     if (!allowWake) {
                         if (host.currentState() !is ConnectionState.Sleeping) {
                             host.log(context.getString(R.string.log_camera_deep_sleep))
@@ -750,7 +776,7 @@ class NikonPairingSession(
                         }
                         return
                     }
-                    if (!manualWakeRequested) lastAutoWakeAttempt = System.currentTimeMillis()
+                    if (!isManualWake) lastAutoWakeAttempt = System.currentTimeMillis()
                 }
 
                 reconnectRetryCount = 0
@@ -764,7 +790,7 @@ class NikonPairingSession(
                 val updated = (savedCamera ?: camera).copy(address = result.device.address)
                 settings.saveCamera(updated)
                 host.refreshSavedCameras()
-                savedCamera = updated
+                updateSavedCamera(updated)
                 currentDevice = result.device
                 connectCurrentDevice()
             }
@@ -787,7 +813,7 @@ class NikonPairingSession(
         // background reconnects stay on the power-saving balanced mode.
         val scanSettings = ScanSettings.Builder()
             .setScanMode(
-                when (ScanPolicy.scanMode(manualWakeRequested)) {
+                when (ScanPolicy.scanMode(isManualWake)) {
                     ScanMode.LOW_LATENCY -> ScanSettings.SCAN_MODE_LOW_LATENCY
                     ScanMode.BALANCED -> ScanSettings.SCAN_MODE_BALANCED
                 }
@@ -814,7 +840,7 @@ class NikonPairingSession(
                 scanController.stop(callback)
                 reconnectScanCallback = null
                 reconnectScanAttempts++
-                if (manualWakeRequested) {
+                if (isManualWake) {
                     // Keep the user informed for the whole wake window, and rescan
                     // immediately instead of applying the battery-saving pause.
                     host.log(
@@ -840,7 +866,7 @@ class NikonPairingSession(
                     )
                 }
                 reconnectScanRetryJob = scope.launch {
-                    delay(ScanPolicy.retryDelayMs(manualWakeRequested))
+                    delay(ScanPolicy.retryDelayMs(isManualWake))
                     if ((host.currentState() is ConnectionState.Connecting ||
                             host.currentState() is ConnectionState.Sleeping) &&
                         savedCamera?.address == camera.address
@@ -861,7 +887,7 @@ class NikonPairingSession(
     /** Tears down the session (BLE, scans, timers); the service keeps its own cleanup. */
     fun disconnect() {
         disconnectRequested = true
-        manualWakeRequested = false
+        updateWake(WakeIntent.NONE)
         disconnectReconnectJob?.cancel()
         disconnectReconnectJob = null
         if (autoExtractActive) {
@@ -952,7 +978,7 @@ class NikonPairingSession(
                             event.message.contains("Connection state change") &&
                             RetryPolicy.shouldAdoptBroadcastId(status, reconnectRetryCount) &&
                             savedCamera != null &&
-                            pairingMode == PairingMode.RECONNECT
+                            intent is ConnectIntent.Reconnect
                         ) {
                             // The camera rejected the connection because it expects a
                             // different device ID (status 133, e.g. SnapBridge's). Rescan:
@@ -968,20 +994,20 @@ class NikonPairingSession(
                                 previous is ConnectionState.Busy
                             val camera = savedCamera
                             val canRetry = camera != null && !disconnectRequested &&
-                                !autoExtractActive && pairingMode == PairingMode.RECONNECT
+                                !autoExtractActive && intent is ConnectIntent.Reconnect
                             host.updateState(ConnectionState.Error(event.message))
-                            if (wasEstablished && canRetry && camera != null) {
+                            if (wasEstablished && canRetry) {
                                 // An established session died on an ordinary BLE error.
                                 // Start the reconnect scan ourselves, since a half-dead
                                 // link may never deliver a Disconnected event.
                                 recoverFromDeadLink(camera)
-                            } else if (RetryPolicy.isExpectedWakeDrop(status) && canRetry && camera != null) {
+                            } else if (RetryPolicy.isExpectedWakeDrop(status) && canRetry) {
                                 // The camera drops the first link while waking from deep
                                 // sleep (supervision timeout) or while going back to sleep
                                 // (peer terminated). This is expected, not a pairing
                                 // failure; keep retrying until the camera is up.
                                 host.log(context.getString(R.string.log_connection_dropped_waking))
-                                if (manualWakeRequested) {
+                                if (isManualWake) {
                                     // A user-initiated wake must not wait out the normal
                                     // disconnect delay; spend its window connecting.
                                     if (reconnectScanCallback == null) startReconnectScan(camera)
@@ -1050,7 +1076,7 @@ class NikonPairingSession(
     private fun checkBondedAndFinish() {
         val bleDevice = currentDevice ?: return
         val classicBonded = bonding.hasClassicBond()
-        Log.d(TAG, "checkBondedAndFinish: mode=$pairingMode bleBondState=${bleDevice.bondState} classicBonded=$classicBonded")
+        Log.d(TAG, "checkBondedAndFinish: intent=$intent bleBondState=${bleDevice.bondState} classicBonded=$classicBonded")
         if (bleDevice.bondState == BluetoothDevice.BOND_BONDED || classicBonded) {
             onBonded()
             return
@@ -1073,7 +1099,7 @@ class NikonPairingSession(
 
     override fun onBonded() {
         bonding.onBonded()
-        Log.d(TAG, "onBonded: mode=$pairingMode")
+        Log.d(TAG, "onBonded: intent=$intent")
         val device = currentDevice
         val stage1 = handshake.stage1
         if (device != null && stage1 != null) {
@@ -1090,7 +1116,7 @@ class NikonPairingSession(
             Log.d(TAG, "Saved paired camera: ${camera.name} [${camera.address}]")
         }
         // The wake (if any) has served its purpose; later drops follow the wake-in-sleep setting.
-        manualWakeRequested = false
+        updateWake(WakeIntent.NONE)
         host.updateState(ConnectionState.Ready)
         host.onSessionReady()
         host.log(context.getString(R.string.log_camera_ready))
@@ -1107,7 +1133,6 @@ class NikonPairingSession(
             return
         }
         Log.d(TAG, "reconnectAfterBonding: ${device.address} using saved stage 1 data")
-        pairingMode = PairingMode.RECONNECT
         val newCamera = PairedCamera(
             name = device.name ?: "Nikon",
             address = device.address,
@@ -1116,7 +1141,10 @@ class NikonPairingSession(
             nonce = stage1.nonce,
             controllerName = controllerName
         )
-        savedCamera = newCamera
+        // Preserve an in-flight manual wake; a new pairing has no wake to carry over.
+        val wake = (intent as? ConnectIntent.Reconnect)?.wake ?: WakeIntent.NONE
+        intent = ConnectIntent.Reconnect(newCamera, wake)
+        updateSavedCamera(newCamera)
         settings.saveCamera(newCamera)
         host.refreshSavedCameras()
         connectCurrentDevice()
@@ -1156,7 +1184,7 @@ class NikonPairingSession(
             if (advertised != null && advertised != lastAdvertisedDevice) {
                 lastAdvertisedDevice = advertised
                 Log.d(TAG, "[BLE SCAN] Camera $address advertises known device ID=0x%08X".format(advertised))
-                if (pairingMode == PairingMode.NEW) {
+                if (intent is ConnectIntent.PairNew) {
                     host.log(context.getString(R.string.log_found_paired_camera_switch, advertised))
                 }
             }
@@ -1182,8 +1210,6 @@ class NikonPairingSession(
                 "services=$serviceUuids manufacturer=[${BleHelpers.formatManufacturerData(record)}]"
         )
     }
-
-    private enum class PairingMode { NEW, RECONNECT }
 
     private companion object {
         const val SNAPBRIDGE_PACKAGE = "com.nikon.snapbridge.cmru"
