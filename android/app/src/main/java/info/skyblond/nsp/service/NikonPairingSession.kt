@@ -283,9 +283,26 @@ class NikonPairingSession(
         }
     }
 
-    /** Writes a GEO payload through the active BLE connection (used by the service). */
-    fun writeGeo(payload: ByteArray) {
-        bleManager?.writeGeo(payload)
+    /**
+     * Writes a GEO payload through the active BLE connection (used by the service).
+     * Returns false when the write could not be queued, so the service can recover
+     * immediately instead of waiting for the write timeout.
+     */
+    fun writeGeo(payload: ByteArray): Boolean = bleManager?.writeGeo(payload) ?: false
+
+    /**
+     * Called by the service when a GEO write is not acknowledged in time. A silent
+     * write is treated as a dead link: without this, the service would flip back to
+     * Ready and keep retrying on a link that never reports Disconnected.
+     * Returns false when there is nothing to recover (user disconnect, auto-extract,
+     * or no saved camera), letting the caller fall back to Ready.
+     */
+    fun handleGeoWriteTimeout(): Boolean {
+        if (disconnectRequested || autoExtractActive) return false
+        val camera = savedCamera ?: return false
+        Log.w(TAG, "GEO write timed out; treating the link as dead and reconnecting")
+        recoverFromDeadLink(camera)
+        return true
     }
 
     fun selectDiscoveredCamera(camera: DiscoveredCamera) {
@@ -587,6 +604,25 @@ class NikonPairingSession(
         }
     }
 
+    /**
+     * Presumes the GATT link is dead without waiting for a Disconnected event:
+     * tears the link down, reports the camera as disconnected, and restarts the
+     * reconnect scan.
+     */
+    private fun recoverFromDeadLink(camera: PairedCamera) {
+        disconnectReconnectJob?.cancel()
+        bleManager?.disconnect()
+        bleManager?.close()
+        bleManager = null
+        currentDevice = null
+        currentStage1 = null
+        pairingStep = 0
+        reconnectScanAttempts = 0
+        host.updateState(ConnectionState.Error(context.getString(R.string.error_camera_disconnected)))
+        host.onSessionDisconnected()
+        scheduleReconnectAfterDisconnect(camera)
+    }
+
     @SuppressLint("MissingPermission")
     private fun startReconnectScan(camera: PairedCamera) {
         if (shouldPauseScanForBattery()) {
@@ -858,7 +894,20 @@ class NikonPairingSession(
                         if (event.message.contains("Connection state change")) {
                             host.log(context.getString(R.string.log_cannot_connect_hint))
                         }
+                        val previous = host.currentState()
+                        val wasEstablished = previous is ConnectionState.Ready ||
+                            previous is ConnectionState.Busy
+                        val camera = savedCamera
                         host.updateState(ConnectionState.Error(event.message))
+                        // An established session died on an ordinary BLE error. Start the
+                        // reconnect scan ourselves, since a half-dead link may never deliver
+                        // a Disconnected event.
+                        if (wasEstablished && camera != null &&
+                            !disconnectRequested && !autoExtractActive &&
+                            pairingMode == PairingMode.RECONNECT
+                        ) {
+                            recoverFromDeadLink(camera)
+                        }
                     }
                 }
             }
@@ -1031,6 +1080,17 @@ class NikonPairingSession(
         if (status != android.bluetooth.BluetoothGatt.GATT_SUCCESS) {
             Log.e(TAG, "Write failed on $uuid: status=$status")
             host.log(context.getString(R.string.log_write_failed, status))
+            if (uuid == CameraBleManager.GEO_UUID) {
+                // A rejected GEO write on an established session means the link cannot
+                // be trusted; recover now instead of waiting for the write timeout.
+                val camera = savedCamera
+                if (camera != null && !disconnectRequested && !autoExtractActive &&
+                    host.currentState() is ConnectionState.Busy
+                ) {
+                    recoverFromDeadLink(camera)
+                }
+                return
+            }
             if (uuid == CameraBleManager.PAIR_UUID && pairingStep == 1) {
                 if (autoExtractActive) {
                     Log.d(TAG, "Auto-extract: candidate rejected (status=$status), trying next")
@@ -1087,9 +1147,13 @@ class NikonPairingSession(
                 }
             }
             CameraBleManager.GEO_UUID -> {
-                host.updateState(ConnectionState.Ready)
-                host.log(context.getString(R.string.log_gps_write_success))
-                host.onGeoWriteSuccess()
+                // Only a Busy session can complete a GEO write; a late acknowledgement
+                // arriving after a timeout-triggered recovery must not resurrect Ready.
+                if (host.currentState() is ConnectionState.Busy) {
+                    host.updateState(ConnectionState.Ready)
+                    host.log(context.getString(R.string.log_gps_write_success))
+                    host.onGeoWriteSuccess()
+                }
             }
             else -> Unit
         }

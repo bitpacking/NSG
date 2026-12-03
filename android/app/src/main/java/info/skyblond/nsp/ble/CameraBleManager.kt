@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
 import android.util.Log
@@ -91,9 +92,10 @@ class CameraBleManager(
         writeCharacteristic(ID_UUID, nameBytes)
     }
 
-    fun writeGeo(bytes: ByteArray) {
+    /** Returns false when GATT refused to queue the write (no callback will follow). */
+    fun writeGeo(bytes: ByteArray): Boolean {
         Log.d(TAG, "Writing GEO payload (${bytes.size} bytes)")
-        writeCharacteristic(GEO_UUID, bytes)
+        return writeCharacteristic(GEO_UUID, bytes)
     }
 
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
@@ -228,30 +230,36 @@ class CameraBleManager(
         }
     }
 
-    private fun writeCharacteristic(uuid: UUID, data: ByteArray) {
+    private fun writeCharacteristic(uuid: UUID, data: ByteArray): Boolean {
         val gatt = this.gatt ?: run {
             emitError("Cannot write $uuid: gatt is null")
-            return
+            return false
         }
         Log.d(TAG, "writeCharacteristic $uuid (${data.size} bytes)")
         val service = gatt.getService(SERVICE_UUID)
         if (service == null) {
             emitError("Cannot write $uuid: service not found")
-            return
+            return false
         }
         val characteristic = service.getCharacteristic(uuid)
         if (characteristic == null) {
             emitError("Characteristic not found: $uuid")
-            return
+            return false
         }
+        // The result matters: a refused write never produces an
+        // onCharacteristicWrite callback, so callers must not wait for one.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeCharacteristic(characteristic, data, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT)
-        } else {
-            @Suppress("DEPRECATION")
-            characteristic.value = data
-            @Suppress("DEPRECATION")
-            gatt.writeCharacteristic(characteristic)
+            // This overload returns a BluetoothStatusCodes int, not a boolean.
+            return gatt.writeCharacteristic(
+                characteristic,
+                data,
+                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            ) == BluetoothStatusCodes.SUCCESS
         }
+        @Suppress("DEPRECATION")
+        characteristic.value = data
+        @Suppress("DEPRECATION")
+        return gatt.writeCharacteristic(characteristic)
     }
 
     private fun emitError(message: String) {

@@ -122,7 +122,8 @@
     <string name="log_set_startup_default">已将 %1$s 设为启动时默认连接</string>
     <string name="log_deleted_camera">已删除 %1$s</string>
     <string name="log_gps_sent_coords">已发送 GNSS (%1$.5f, %2$.5f)</string>
-    <string name="log_gps_write_timeout">GNSS 写入超时，已恢复就绪</string>
+    <string name="log_gps_write_timeout">GNSS 写入超时</string>
+    <string name="log_gps_write_not_queued">GNSS 写入未被接受</string>
     <string name="log_gps_write_success">GNSS 发送成功</string>
     <string name="log_no_location_source">没有可用的定位源</string>
     <string name="log_missing_location_permission">缺少定位权限，无法获取 GNSS</string>

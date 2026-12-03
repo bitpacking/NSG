@@ -403,8 +403,18 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
 
     private fun writeGeoPayload(payload: ByteArray, manual: Boolean) {
         if (state.value != ConnectionState.Ready) return
+        if (!pairingSession.writeGeo(payload)) {
+            // The link refused the write outright, so no callback or timeout will ever
+            // report it. The session may already have recovered from an emitted BLE
+            // error; otherwise treat the link as dead here.
+            pendingManualSend = false
+            logEvent(getString(R.string.log_gps_write_not_queued))
+            if (state.value == ConnectionState.Ready) {
+                pairingSession.handleGeoWriteTimeout()
+            }
+            return
+        }
         pendingManualSend = manual
-        pairingSession.writeGeo(payload)
         lastSentTime = System.currentTimeMillis()
         _gpsState.update { it.copy(lastSentTime = lastSentTime, lastSendFailed = false) }
         updateServiceState(ConnectionState.Busy)
@@ -413,8 +423,13 @@ class CameraConnectionService : Service(), NikonPairingSession.Host {
             delay(WRITE_TIMEOUT_MS)
             if (state.value is ConnectionState.Busy) {
                 pendingManualSend = false
-                updateServiceState(ConnectionState.Ready)
                 logEvent(getString(R.string.log_gps_write_timeout))
+                // A silent write usually means the link is half-dead; let the session
+                // tear it down and start the reconnect scan instead of flipping back to
+                // Ready, which would just retry forever on the same dead link.
+                if (!pairingSession.handleGeoWriteTimeout()) {
+                    updateServiceState(ConnectionState.Ready)
+                }
             }
         }
     }
