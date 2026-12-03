@@ -8,15 +8,14 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
-import android.content.pm.PackageManager
 import android.util.Log
 import info.skyblond.nsp.R
 import info.skyblond.nsp.ble.BleEvent
 import info.skyblond.nsp.ble.CameraBleManager
-import info.skyblond.nsp.ble.protocol.SnapBridgeIdSolver
 import info.skyblond.nsp.data.DiscoveredCamera
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.data.SettingsRepository
+import info.skyblond.nsp.service.autoextract.AutoExtractFlow
 import info.skyblond.nsp.service.connection.ConnectIntent
 import info.skyblond.nsp.service.connection.ConnectionProjector
 import info.skyblond.nsp.service.connection.ConnectionStateMachine
@@ -52,7 +51,8 @@ class ConnectionController(
     private val scope: CoroutineScope,
     private val settings: SettingsRepository,
     private val host: Host
-) : CameraBleManager.BleListener, NikonHandshake.Host, ClassicBonding.Host, PairingFlow.Host {
+) : CameraBleManager.BleListener, NikonHandshake.Host, ClassicBonding.Host, PairingFlow.Host,
+    AutoExtractFlow.Host {
 
     /** Callbacks the session uses to poke the owning service. */
     interface Host {
@@ -77,6 +77,7 @@ class ConnectionController(
     private val bonding = ClassicBonding(context, scope, scanController, this)
     private val connection = ConnectionStateMachine()
     private val pairingFlow = PairingFlow(context, scope, settings, scanController, this)
+    private val autoExtractFlow = AutoExtractFlow(context, scope, settings, scanController, this)
 
     private var currentDevice: BluetoothDevice? = null
     private var savedCamera: PairedCamera? = null
@@ -90,10 +91,6 @@ class ConnectionController(
     private var disconnectRequested = false
     private var adoptedDeviceId: Long? = null
     private var lastAdvertisedDevice: Long? = null
-    private var autoExtractActive = false
-    private var autoExtractCamera: PairedCamera? = null
-    private val autoExtractQueue = ArrayDeque<SnapBridgeIdSolver.Candidate>()
-    private var autoExtractOriginalFixedId: String? = null
     private var lastAutoWakeAttempt = 0L
 
     val discoveredCameras: StateFlow<List<DiscoveredCamera>>
@@ -121,7 +118,7 @@ class ConnectionController(
 
     override fun currentControllerName(): String = controllerName
 
-    override fun isAutoExtracting(): Boolean = autoExtractActive
+    override fun isAutoExtracting(): Boolean = autoExtractFlow.isActive
 
     override fun currentReconnectRetryCount(): Int = connection.retriesUsed
 
@@ -142,26 +139,9 @@ class ConnectionController(
 
     override fun log(message: String) = host.log(message)
 
-    override fun onAutoExtractAccepted() {
-        autoExtractActive = false
-        autoExtractQueue.clear()
-        autoExtractOriginalFixedId = null
-        val fixed = settings.fixedDeviceIdRaw()
-        Log.d(TAG, "Auto-extract: camera accepted candidate $fixed")
-        host.log(
-            context.getString(
-                R.string.log_autoextract_success,
-                fixed?.uppercase() ?: "?"
-            )
-        )
-    }
+    override fun onAutoExtractAccepted() = autoExtractFlow.onAccepted()
 
-    override fun onAutoExtractCandidateRejected() {
-        scope.launch {
-            delay(1_500)
-            testNextAutoExtractCandidate()
-        }
-    }
+    override fun onAutoExtractCandidateRejected() = autoExtractFlow.onRejected()
 
     override fun onHandshakeFinished() = checkBondedAndFinish()
 
@@ -271,7 +251,7 @@ class ConnectionController(
      * or no saved camera), letting the caller fall back to Ready.
      */
     fun handleGeoWriteTimeout(): Boolean {
-        if (disconnectRequested || autoExtractActive) return false
+        if (disconnectRequested || autoExtractFlow.isActive) return false
         val camera = savedCamera ?: return false
         Log.w(TAG, "GEO write timed out; treating the link as dead and reconnecting")
         recoverFromDeadLink(camera)
@@ -368,165 +348,20 @@ class ConnectionController(
         host.log(context.getString(R.string.log_controller_name_generated, name))
     }
 
-    /**
-     * Automatically recover the SnapBridge DeviceID that the camera has stored.
-     *
-     * SnapBridge seeds its 8-byte DeviceID with `new Random(System.currentTimeMillis())`
-     * at first launch (see SnapBridgeIdSolver). The camera advertises the first 4 bytes,
-     * which lets us invert the LCG and enumerate all possible seed timestamps. We then
-     * connect to the camera with each candidate identity until the camera accepts one.
-     */
-    fun startAutoExtract(camera: PairedCamera) {
-        scope.launch {
-            if (autoExtractActive) {
-                host.log(context.getString(R.string.log_autoextract_in_progress))
-                return@launch
-            }
-            val installTime = snapBridgeInstallTime()
-            if (installTime == null) {
-                host.log(context.getString(R.string.log_snapbridge_not_found_cannot_extract, SNAPBRIDGE_PACKAGE))
-                host.updateState(ConnectionState.Error(context.getString(R.string.error_snapbridge_not_installed)))
-                return@launch
-            }
-            _currentCameraName.value = camera.name
-            intent = ConnectIntent.AutoExtract(camera)
-            autoExtractCamera = camera
-            autoExtractActive = true
-            autoExtractQueue.clear()
-            host.log(context.getString(R.string.log_snapbridge_install_time_scanning, BleHelpers.formatTimestamp(installTime)))
-            scanForAutoExtract(camera)
-        }
-    }
+    /** Starts SnapBridge device ID recovery for the given camera. */
+    fun startAutoExtract(camera: PairedCamera) = autoExtractFlow.start(camera)
 
-    /** SnapBridge install time (milliseconds), or null if SnapBridge is not installed. */
-    private fun snapBridgeInstallTime(): Long? = try {
-        context.packageManager.getPackageInfo(SNAPBRIDGE_PACKAGE, 0).firstInstallTime
-    } catch (_: PackageManager.NameNotFoundException) {
-        null
-    }
+    override fun startAutoExtractFor(camera: PairedCamera, advertisedDevice: Long) =
+        autoExtractFlow.startFor(camera, advertisedDevice)
 
-    private fun scanForAutoExtract(camera: PairedCamera) {
-        if (!scanController.isAvailable) {
-            host.log(context.getString(R.string.log_bluetooth_scanner_unavailable))
-            autoExtractActive = false
-            return
-        }
-        host.updateState(ConnectionState.Scanning)
-        scanController.stop(reconnectScanCallback)
-        val callback = object : ScanCallback() {
-            override fun onScanResult(callbackType: Int, result: ScanResult?) {
-                result ?: return
-                val name = result.device.name
-                val advertised = BleHelpers.extractAdvertisedDeviceId(result.scanRecord)
-                val nameMatch = name != null && name == camera.name
-                if (advertised == null && !nameMatch) {
-                    return
-                }
-                Log.d(TAG, "Auto-extract scan found: ${result.device.address} name=$name advertised=$advertised")
-                scanController.stop(this)
-                reconnectScanCallback = null
-                startAutoExtractFor(
-                    camera = camera.copy(address = result.device.address),
-                    advertisedDevice = advertised ?: camera.device
-                )
-            }
+    // AutoExtractFlow.Host
 
-            override fun onScanFailed(errorCode: Int) {
-                Log.w(TAG, "Auto-extract scan failed: $errorCode")
-                host.log(context.getString(R.string.log_autoextract_scan_failed, errorCode))
-                autoExtractActive = false
-                host.updateState(ConnectionState.Error(context.getString(R.string.log_scan_failed, errorCode)))
-            }
-        }
-        reconnectScanCallback = callback
-        val scanSettings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-            .build()
-        try {
-            scanController.start(emptyList(), scanSettings, callback)
-            scope.launch {
-                delay(30_000)
-                if (autoExtractActive && reconnectScanCallback === callback) {
-                    scanController.stop(callback)
-                    reconnectScanCallback = null
-                    autoExtractActive = false
-                    host.log(context.getString(R.string.log_autoextract_no_advertisement))
-                    host.updateState(ConnectionState.Idle)
-                }
-            }
-        } catch (e: SecurityException) {
-            host.log(context.getString(R.string.log_autoextract_missing_bt_permission))
-            autoExtractActive = false
-            host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
-        } catch (e: Exception) {
-            host.log(context.getString(R.string.log_autoextract_scan_start_failed, e.message))
-            autoExtractActive = false
-        }
-    }
-
-    override fun startAutoExtractFor(camera: PairedCamera, advertisedDevice: Long) {
-        val installTime = snapBridgeInstallTime()
-        if (installTime == null) {
-            autoExtractActive = false
-            autoExtractOriginalFixedId = null
-            host.log(
-                context.getString(R.string.log_snapbridge_not_found_install_first, SNAPBRIDGE_PACKAGE)
-            )
-            host.updateState(
-                ConnectionState.Error(
-                    context.getString(R.string.error_snapbridge_not_installed)
-                )
-            )
-            return
-        }
+    override fun beginAutoExtractFor(camera: PairedCamera) {
+        _currentCameraName.value = camera.name
         intent = ConnectIntent.AutoExtract(camera)
-        // Remember the previous fixed ID so we can restore it if every candidate is rejected.
-        autoExtractOriginalFixedId = settings.fixedDeviceIdRaw()
-        autoExtractQueue.clear()
-        // Mark the session as auto-extracting regardless of whether the caller is the
-        // standalone extraction command or camera selection. This makes candidate
-        // rejection advance to the next candidate and stops ordinary disconnect retries
-        // from reconnecting forever with a rejected identity.
-        autoExtractActive = true
-        val now = System.currentTimeMillis()
-        host.log(context.getString(R.string.log_camera_advertises_id_solving, advertisedDevice))
-        val candidates = SnapBridgeIdSolver.candidatesFor(advertisedDevice, installTime, now)
-        if (candidates.isEmpty()) {
-            host.log(context.getString(R.string.log_no_candidates_try_alltime))
-            val all = SnapBridgeIdSolver.candidatesFor(advertisedDevice, 1_420_070_400_000L, now)
-            if (all.isEmpty()) {
-                host.log(context.getString(R.string.log_no_candidates_failed))
-                autoExtractActive = false
-                host.updateState(ConnectionState.Error(context.getString(R.string.error_no_candidate_device_id)))
-                return
-            }
-            host.log(context.getString(R.string.log_alltime_candidates_count, all.size))
-            autoExtractQueue.addAll(all)
-        } else {
-            host.log(context.getString(R.string.log_candidates_found, candidates.size))
-            autoExtractQueue.addAll(candidates)
-        }
-        autoExtractCamera = camera
-        currentDevice = remoteDevice(camera.address)
-        savedCamera = camera
-        testNextAutoExtractCandidate()
     }
 
-    private fun testNextAutoExtractCandidate() {
-        val candidate = autoExtractQueue.removeFirstOrNull()
-        val camera = autoExtractCamera
-        if (candidate == null || camera == null) {
-            autoExtractActive = false
-            // Restore the previous identity so a failed extraction does not leave a
-            // wrong fixed ID behind that would break future connections.
-            settings.setFixedDeviceId(autoExtractOriginalFixedId)
-            autoExtractOriginalFixedId = null
-            host.log(context.getString(R.string.log_all_candidates_rejected))
-            host.updateState(ConnectionState.Idle)
-            return
-        }
-        host.log(context.getString(R.string.log_testing_candidate, candidate.fixedIdentityHex, BleHelpers.formatTimestamp(candidate.seed)))
-        settings.setFixedDeviceId(candidate.deviceIdHex)
+    override fun connectAutoExtractCandidate(camera: PairedCamera) {
         val wake = (intent as? ConnectIntent.Reconnect)?.wake ?: WakeIntent.NONE
         intent = ConnectIntent.Reconnect(camera, wake)
         updateSavedCamera(camera)
@@ -534,6 +369,11 @@ class ConnectionController(
         controllerName = settings.spoofControllerName() ?: BleHelpers.DEFAULT_CONTROLLER_NAME
         currentDevice = remoteDevice(camera.address)
         connectCurrentDevice()
+    }
+
+    override fun stopReconnectScan() {
+        scanController.stop(reconnectScanCallback)
+        reconnectScanCallback = null
     }
 
     /** Wake a sleeping camera only when policy allows it and the last attempt is past the throttle. */
@@ -824,12 +664,7 @@ class ConnectionController(
         updateWake(WakeIntent.NONE)
         disconnectReconnectJob?.cancel()
         disconnectReconnectJob = null
-        if (autoExtractActive) {
-            autoExtractActive = false
-            autoExtractQueue.clear()
-            settings.setFixedDeviceId(autoExtractOriginalFixedId)
-            autoExtractOriginalFixedId = null
-        }
+        autoExtractFlow.cancel()
         reconnectScanTimeoutJob?.cancel()
         reconnectScanRetryJob?.cancel()
         connection.reset()
@@ -899,15 +734,15 @@ class ConnectionController(
                     Log.d(TAG, "onEvent: Disconnected")
                     if (bonding.isAwaitingBond) {
                         Log.d(TAG, "Disconnected while waiting for classic bond - keeping state")
-                    } else if (reconnectScanCallback != null) {
-                        Log.d(TAG, "Disconnected while reconnect scan in flight - keeping state")
+                    } else if (hasManagedScan()) {
+                        Log.d(TAG, "Disconnected while a managed scan is in flight - keeping state")
                     } else {
                         if (intent is ConnectIntent.Reconnect) {
                             connection.onDisconnected()
                         }
                         host.updateState(ConnectionState.Error(context.getString(R.string.error_camera_disconnected)))
                         val camera = savedCamera
-                        if (!disconnectRequested && camera != null && !autoExtractActive &&
+                        if (!disconnectRequested && camera != null && !autoExtractFlow.isActive &&
                             disconnectReconnectJob?.isActive != true
                         ) {
                             scheduleReconnectAfterDisconnect(camera)
@@ -925,7 +760,7 @@ class ConnectionController(
                         val wasEstablished = previous is ConnectionState.Ready ||
                             previous is ConnectionState.Busy
                         val canRetry = camera != null && !disconnectRequested &&
-                            !autoExtractActive && intent is ConnectIntent.Reconnect
+                            !autoExtractFlow.isActive && intent is ConnectIntent.Reconnect
                         val action = if (intent is ConnectIntent.Reconnect) {
                             connection.onGattError(
                                 status = gattStatusOf(event.message),
@@ -1013,7 +848,7 @@ class ConnectionController(
             // A rejected GEO write on an established session means the link cannot
             // be trusted; recover now instead of waiting for the write timeout.
             val camera = savedCamera
-            if (camera != null && !disconnectRequested && !autoExtractActive &&
+            if (camera != null && !disconnectRequested && !autoExtractFlow.isActive &&
                 host.currentState() is ConnectionState.Busy
             ) {
                 recoverFromDeadLink(camera)
@@ -1111,8 +946,11 @@ class ConnectionController(
         bonding.markClassicBondComplete()
     }
 
+    /** True while a managed scan (reconnect or auto-extract) holds the shared scanner. */
+    private fun hasManagedScan(): Boolean =
+        reconnectScanCallback != null || autoExtractFlow.isScanning
+
     private companion object {
-        const val SNAPBRIDGE_PACKAGE = "com.nikon.snapbridge.cmru"
         const val RECONNECT_AFTER_DISCONNECT_DELAY_MS = 2_000L
     }
 }
