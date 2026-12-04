@@ -180,6 +180,10 @@
     <string name="log_device_id_mismatch_adopt">设备ID不匹配（已保存0x%1$08X，相机期望0x%2$08X），自动采用相机ID，无需删除配对记录</string>
     <string name="log_mtu_set">MTU 已调整到 %1$d</string>
     <string name="log_battery_level">相机电量: %1$d%%</string>
+    <string name="log_camera_serial">相机序列号: %1$s</string>
+    <string name="log_camera_name">相机名称: %1$s</string>
+    <string name="log_camera_fw_version">固件版本: %1$s</string>
+    <string name="log_camera_model">型号: %1$s</string>
     <string name="error_camera_disconnected">相机已断开</string>
     <string name="log_camera_lost_reconnecting">相机已断开，正在自动重连...</string>
     <string name="log_connection_rejected_rescan">连接被相机拒绝，自动重新扫描以采用相机期望的设备ID（第 %1$d/2 次）</string>

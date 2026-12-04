@@ -291,6 +291,32 @@ class ConnectionController(
         if (!transport.isConnected) return
         batteryReadRequested = true
         transport.readBattery()
+        // Diagnostic only: read the camera name/serial/firmware/model once per link.
+        transport.readCameraInfo()
+    }
+
+    /** Diagnostic read result: prints the known camera identity fields. */
+    private fun logCameraInfo(uuid: java.util.UUID, value: ByteArray) {
+        val res = when (uuid) {
+            CameraBleManager.CAMERA_SERIAL_UUID -> R.string.log_camera_serial
+            CameraBleManager.CAMERA_NAME_UUID -> R.string.log_camera_name
+            CameraBleManager.DIS_FW_REV_UUID -> R.string.log_camera_fw_version
+            CameraBleManager.DIS_MODEL_UUID -> R.string.log_camera_model
+            else -> return
+        }
+        host.log(context.getString(res, readableValue(value)))
+    }
+
+    /** Printable bytes as ASCII without trailing NUL padding; anything else as hex. */
+    private fun readableValue(value: ByteArray): String {
+        val end = value.indexOfLast { it != 0.toByte() } + 1
+        val trimmed = value.copyOfRange(0, end)
+        if (trimmed.isEmpty()) return "(empty)"
+        return if (trimmed.all { it.toInt() in 0x20..0x7E }) {
+            trimmed.toString(Charsets.US_ASCII)
+        } else {
+            trimmed.toHex()
+        }
     }
 
     /**
@@ -848,6 +874,13 @@ class ConnectionController(
                     Log.d(TAG, "onEvent: BatteryLevel ${event.percent}%")
                     host.log(context.getString(R.string.log_battery_level, event.percent))
                     host.onCameraBattery(event.percent)
+                }
+                is BleEvent.CharacteristicValue -> {
+                    Log.d(
+                        TAG,
+                        "onEvent: CharacteristicValue ${event.uuid} (${event.value.size} bytes)"
+                    )
+                    logCameraInfo(event.uuid, event.value)
                 }
                 is BleEvent.PairIndication -> {
                     Log.d(TAG, "onEvent: PairIndication ${event.data.size} bytes")

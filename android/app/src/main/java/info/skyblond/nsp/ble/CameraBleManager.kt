@@ -31,6 +31,14 @@ class CameraBleManager(
     private var subscriptionStep = 0
     private var knock = false
 
+    private data class PendingRead(val service: UUID, val characteristic: UUID)
+
+    // Android GATT allows only one read at a time, so reads are queued and the
+    // callback starts the next one.
+    private val readQueue = ArrayDeque<PendingRead>()
+    private var readInFlight: UUID? = null
+    private var infoReadsQueued = false
+
     @Volatile
     var isConnected: Boolean = false
         private set
@@ -58,6 +66,7 @@ class CameraBleManager(
     fun close() {
         Log.d(TAG, "Closing GATT")
         isConnected = false
+        clearPendingReads()
         gatt?.close()
         gatt = null
     }
@@ -99,18 +108,51 @@ class CameraBleManager(
      * controller touches characteristics before the handshake completes.
      */
     fun readBattery(): Boolean {
-        val gatt = this.gatt ?: return false
-        val battery = gatt.getService(SERVICE_UUID)?.getCharacteristic(BATTERY_UUID)
-        if (battery == null) {
-            Log.d(TAG, "Battery characteristic not present")
-            return false
+        readQueue.addLast(PendingRead(SERVICE_UUID, BATTERY_UUID))
+        startNextRead()
+        return true
+    }
+
+    /** Queues one read of the camera name/serial/firmware/model for the log. */
+    fun readCameraInfo() {
+        if (infoReadsQueued) return
+        infoReadsQueued = true
+        listOf(
+            PendingRead(DIS_SERVICE_UUID, DIS_MODEL_UUID),
+            PendingRead(DIS_SERVICE_UUID, DIS_FW_REV_UUID),
+            PendingRead(SERVICE_UUID, CAMERA_SERIAL_UUID),
+            PendingRead(SERVICE_UUID, CAMERA_NAME_UUID)
+        ).forEach { readQueue.addLast(it) }
+        startNextRead()
+    }
+
+    private fun startNextRead() {
+        if (readInFlight != null) return
+        val gatt = this.gatt ?: return
+        while (true) {
+            val next = readQueue.removeFirstOrNull() ?: return
+            val characteristic =
+                gatt.getService(next.service)?.getCharacteristic(next.characteristic)
+            if (characteristic == null) {
+                Log.d(TAG, "Read skipped, characteristic missing: ${next.characteristic}")
+                continue
+            }
+            if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_READ == 0) {
+                Log.d(TAG, "Read skipped, not readable: ${next.characteristic}")
+                continue
+            }
+            readInFlight = next.characteristic
+            Log.d(TAG, "Reading ${next.characteristic}")
+            if (gatt.readCharacteristic(characteristic)) return
+            Log.w(TAG, "Read refused: ${next.characteristic}")
+            readInFlight = null
         }
-        if (battery.properties and BluetoothGattCharacteristic.PROPERTY_READ == 0) {
-            Log.d(TAG, "Battery characteristic is not readable (properties=${battery.properties})")
-            return false
-        }
-        Log.d(TAG, "Reading battery level")
-        return gatt.readCharacteristic(battery)
+    }
+
+    private fun clearPendingReads() {
+        readQueue.clear()
+        readInFlight = null
+        infoReadsQueued = false
     }
 
     fun writePairMessage(bytes: ByteArray) {
@@ -149,6 +191,7 @@ class CameraBleManager(
             }
             BluetoothProfile.STATE_DISCONNECTED -> {
                 isConnected = false
+                clearPendingReads()
                 listener.onEvent(BleEvent.Disconnected)
             }
         }
@@ -247,15 +290,27 @@ class CameraBleManager(
     }
 
     private fun handleCharacteristicRead(uuid: UUID, value: ByteArray?, status: Int) {
-        if (uuid != BATTERY_UUID) return
-        if (status == BluetoothGatt.GATT_SUCCESS && value != null && value.isNotEmpty()) {
-            val percent = value[0].toInt() and 0xFF
-            Log.d(TAG, "Battery level: $percent%")
-            listener.onEvent(BleEvent.BatteryLevel(percent))
-        } else {
-            Log.w(TAG, "Battery read failed: status=$status size=${value?.size ?: 0}")
+        if (readInFlight != uuid) {
+            Log.d(TAG, "Ignoring read result for $uuid (status=$status)")
+            return
         }
+        readInFlight = null
+        if (status != BluetoothGatt.GATT_SUCCESS || value == null) {
+            Log.w(TAG, "Read failed $uuid: status=$status")
+        } else if (uuid == BATTERY_UUID) {
+            if (value.isNotEmpty()) {
+                val percent = value[0].toInt() and 0xFF
+                Log.d(TAG, "Battery level: $percent%")
+                listener.onEvent(BleEvent.BatteryLevel(percent))
+            }
+        } else {
+            Log.d(TAG, "Read $uuid: ${value.hex()}")
+            listener.onEvent(BleEvent.CharacteristicValue(uuid, value))
+        }
+        startNextRead()
     }
+
+    private fun ByteArray.hex(): String = joinToString(" ") { "%02x".format(it) }
 
     override fun onCharacteristicWrite(
         gatt: BluetoothGatt,
@@ -345,6 +400,12 @@ class CameraBleManager(
         val NOT1_UUID = UUID.fromString("00002008-3dd4-4255-8d62-6dc7b9bd5561")
         val ID_UUID = UUID.fromString("00002002-3dd4-4255-8d62-6dc7b9bd5561")
         val GEO_UUID = UUID.fromString("00002007-3dd4-4255-8d62-6dc7b9bd5561")
+        val CAMERA_NAME_UUID = UUID.fromString("00002003-3dd4-4255-8d62-6dc7b9bd5561")
+        val CAMERA_SERIAL_UUID = UUID.fromString("0000200b-3dd4-4255-8d62-6dc7b9bd5561")
         val CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+
+        val DIS_SERVICE_UUID = UUID.fromString("0000180a-0000-1000-8000-00805f9b34fb")
+        val DIS_MODEL_UUID = UUID.fromString("00002a24-0000-1000-8000-00805f9b34fb")
+        val DIS_FW_REV_UUID = UUID.fromString("00002a26-0000-1000-8000-00805f9b34fb")
     }
 }
