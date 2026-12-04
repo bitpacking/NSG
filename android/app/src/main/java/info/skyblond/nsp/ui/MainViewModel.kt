@@ -33,6 +33,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
 
     private var startedService = false
+    private var bound = false
     private val serviceJobs = mutableListOf<Job>()
 
     private val serviceConnection = object : ServiceConnection {
@@ -60,17 +61,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             startedService = true
         }
-        context.bindService(
-            Intent(context, CameraConnectionService::class.java),
-            serviceConnection,
-            Context.BIND_AUTO_CREATE
-        )
+        // Permission changes can bring us here while a binding already exists (onStart
+        // runs before the settings deep link returns), so bind only once per session.
+        if (!bound) {
+            bound = context.bindService(
+                Intent(context, CameraConnectionService::class.java),
+                serviceConnection,
+                Context.BIND_AUTO_CREATE
+            )
+        }
     }
 
     fun unbindService() {
+        if (!bound) return
+        bound = false
         val context = getApplication<Application>()
         try {
-            service?.let { context.unbindService(serviceConnection) }
+            context.unbindService(serviceConnection)
         } catch (_: IllegalArgumentException) {
             // already unbound
         }

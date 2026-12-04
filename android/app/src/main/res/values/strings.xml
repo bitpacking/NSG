@@ -33,6 +33,10 @@
     <!-- Permissions / Bluetooth gate -->
     <string name="permission_rationale">This app needs Bluetooth and location permissions to scan for and connect to your Nikon camera.</string>
     <string name="permission_grant">Grant permissions</string>
+    <string name="permission_background_title">Background location</string>
+    <string name="permission_background_rationale">When started from the quick settings tile, location access must be set to \"Allow all the time\" to fetch a fix.</string>
+    <string name="permission_open_settings">Open settings</string>
+    <string name="permission_later">Later</string>
     <string name="bt_required_message">Bluetooth is required to connect to the camera.</string>
     <string name="bt_enable">Enable Bluetooth</string>
     <string name="bt_open_settings">Open Bluetooth settings</string>

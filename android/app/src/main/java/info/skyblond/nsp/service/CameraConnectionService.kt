@@ -78,6 +78,10 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     /** Coordinates of the queued write, logged once the camera acknowledges it. */
     private var pendingSendCoords: Pair<Double, Double>? = null
 
+    /** Fix fetched before a manual wake, reused when still fresh once the link is up. */
+    private var pendingWakeFix: Location? = null
+    private var pendingWakeFixAt: Long = 0L
+
     private val locationMutex = Mutex()
 
     private lateinit var sendCoordinator: SendCoordinator
@@ -202,12 +206,15 @@ class CameraConnectionService : Service(), ConnectionController.Host {
             autoWakeEnabled = settingsRepository.wakeInDeepSleep()
         )
         if (reason == null) {
+            clearPendingWakeFix()
             // Nothing to send, so the link is idle and safe for the battery read.
             connectionController.readBattery()
             return
         }
         serviceScope.launch {
-            val location = fetchLocation(LOCATION_TIMEOUT_MS)
+            // A manual wake fetches its fix up front; reuse it while it is still
+            // fresh, otherwise the write would carry stale coordinates.
+            val location = takePendingWakeFix() ?: fetchLocation(LOCATION_TIMEOUT_MS)
             if (location != null && state.value == ConnectionState.Ready) {
                 val sent = sendGeo(location, reason)
                 // A queued write reads the battery on its acknowledgement; only a
@@ -242,6 +249,8 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     override fun onSessionDisconnected() {
         stopKeepAlive()
         pendingSendCoords = null
+        // The pre-wake fix survives a probe disconnect: the camera commonly drops
+        // the first link during a wake, and the age check discards it if too old.
         sendCoordinator.onDisconnected()
         // A linked manual send cannot complete once the link drops; a pending wake
         // survives the disconnect and keeps its tile highlight.
@@ -307,6 +316,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     fun disconnect() {
         clearTileSend()
         pendingSendCoords = null
+        clearPendingWakeFix()
         logEvent(getString(R.string.log_user_disconnect))
         serviceScope.launch {
             connectionController.disconnect()
@@ -350,9 +360,29 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                     markSendFailed()
                 }
             } else if (state.value !is ConnectionState.Busy) {
-                // Not connected: a manual send always attempts a wake, even when
-                // wake-in-deep-sleep is off. A dead camera surfaces as a timeout.
-                beginManualWake()
+                if (sendCoordinator.isWakeSendActive) return@launch
+                // Fetch first: waking the camera without a fix only burns battery,
+                // and a service started in the background must locate right away.
+                val location = fetchLocation(LOCATION_TIMEOUT_MS)
+                if (location == null) {
+                    logEvent(getString(R.string.log_gps_send_failed_no_fix))
+                    markSendFailed()
+                    return@launch
+                }
+                when (state.value) {
+                    // The camera linked while locating, so no wake event will fire.
+                    ConnectionState.Ready -> {
+                        if (!sendGeo(location, SendReason.MANUAL)) clearTileSend()
+                    }
+                    is ConnectionState.Busy -> clearTileSend()
+                    else -> {
+                        pendingWakeFix = location
+                        pendingWakeFixAt = System.currentTimeMillis()
+                        // A manual send always attempts a wake, even when
+                        // wake-in-deep-sleep is off. A dead camera surfaces as a timeout.
+                        beginManualWake()
+                    }
+                }
             } else {
                 // A write is already in flight; nothing can be queued right now.
                 clearTileSend()
@@ -361,25 +391,31 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     }
 
     /**
-     * Starts a user-initiated wake-and-send. The session scans/connects with the
-     * manual-wake flag set, and [onSessionReady] sends as soon as the camera is up.
-     * If nothing connects within [SendCoordinator.MANUAL_WAKE_SEND_TIMEOUT_MS] the
-     * send is reported failed.
+     * Starts a user-initiated wake-and-send; the caller has already fetched a fix.
+     * The session scans/connects with the manual-wake flag set, and [onSessionReady]
+     * reuses that fix while it is fresh before writing. If nothing connects within
+     * [SendCoordinator.MANUAL_WAKE_SEND_TIMEOUT_MS] the send is reported failed.
      */
     private fun beginManualWake() {
         if (sendCoordinator.isWakeSendActive) return
         if (!connectionController.requestManualWake()) {
             logEvent(getString(R.string.log_no_saved_camera_to_wake))
+            clearPendingWakeFix()
             markSendFailed()
             return
         }
-        if (!sendCoordinator.beginManualWake()) return
+        if (!sendCoordinator.beginManualWake()) {
+            // A write is already in flight, so no wake will consume the fix.
+            clearPendingWakeFix()
+            return
+        }
         logEvent(getString(R.string.log_manual_send_waking))
         wakeSendTimeoutJob?.cancel()
         wakeSendTimeoutJob = serviceScope.launch {
             delay(SendCoordinator.MANUAL_WAKE_SEND_TIMEOUT_MS)
             if (sendCoordinator.onWakeTimedOut() != null) {
                 connectionController.cancelManualWake()
+                clearPendingWakeFix()
                 logEvent(getString(R.string.log_manual_send_wake_timeout))
                 markSendFailed()
             }
@@ -555,6 +591,20 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         pendingSendCoords = null
         _gpsState.update { it.copy(lastSendFailed = true) }
         refreshNotification()
+    }
+
+    /** The pre-wake fix, if it is still young enough to write; always clears the cache. */
+    private fun takePendingWakeFix(): Location? {
+        val fix = pendingWakeFix
+        val fetchedAt = pendingWakeFixAt
+        clearPendingWakeFix()
+        if (fix == null) return null
+        return fix.takeIf { System.currentTimeMillis() - fetchedAt <= PRESEND_FIX_MAX_AGE_MS }
+    }
+
+    private fun clearPendingWakeFix() {
+        pendingWakeFix = null
+        pendingWakeFixAt = 0L
     }
 
     /** Highlights the tile and arms a fallback that clears it if nothing reports back. */
@@ -803,8 +853,19 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         private const val WRITE_TIMEOUT_MS = 10_000L
         private const val KEEP_ALIVE_MIN_AGE_MARGIN_MS = 5_000L
 
-        /** Backstop for the tile highlight; the wake budget is already 60s plus the fix and write. */
-        private const val TILE_SEND_TIMEOUT_MS = SendCoordinator.MANUAL_WAKE_SEND_TIMEOUT_MS + 15_000L
+        /**
+         * A fix fetched before a manual wake is reused only if it is this young when
+         * the link becomes ready; older coordinates get a fresh fetch first.
+         */
+        private const val PRESEND_FIX_MAX_AGE_MS = 15_000L
+
+        /**
+         * Backstop for the tile highlight; covers the pre-fetch, wake budget, re-fetch,
+         * and write, with a small margin.
+         */
+        private const val TILE_SEND_TIMEOUT_MS =
+            SendCoordinator.MANUAL_WAKE_SEND_TIMEOUT_MS + 2 * LOCATION_TIMEOUT_MS +
+                WRITE_TIMEOUT_MS + 15_000L
 
         /** Number of log entries kept in memory; the log survives UI unbinding. */
         private const val EVENT_LOG_LIMIT = 200

@@ -52,7 +52,12 @@ class SendNowTileService : TileService() {
     override fun onClick() {
         super.onClick()
         if (!canSendDirectly()) {
-            openApp()
+            // If background location is the only missing piece, explain it once the
+            // app is open instead of failing silently.
+            openApp(
+                promptBackgroundLocation =
+                    hasLocationPermission() && !hasBackgroundLocationPermission()
+            )
             return
         }
         SendNowTileState.setActive(this, true)
@@ -113,7 +118,11 @@ class SendNowTileService : TileService() {
         } else {
             Manifest.permission.BLUETOOTH
         }
-        if (!granted(bluetoothPermission) || !hasLocationPermission()) return false
+        // The tile starts the service from the background, so a fix can only be
+        // fetched with the "allow all the time" location permission.
+        if (!granted(bluetoothPermission) || !hasLocationPermission() ||
+            !hasBackgroundLocationPermission()
+        ) return false
         val adapter = (getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         if (adapter?.isEnabled != true) return false
         return SettingsRepository(this).loadSavedCameras().isNotEmpty()
@@ -126,9 +135,16 @@ class SendNowTileService : TileService() {
         granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
             granted(Manifest.permission.ACCESS_COARSE_LOCATION)
 
-    private fun openApp() {
+    private fun hasBackgroundLocationPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+
+    private fun openApp(promptBackgroundLocation: Boolean = false) {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (promptBackgroundLocation) {
+                putExtra(MainActivity.EXTRA_BACKGROUND_LOCATION_PROMPT, true)
+            }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val pendingIntent = PendingIntent.getActivity(

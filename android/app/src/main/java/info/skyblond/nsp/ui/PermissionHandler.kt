@@ -6,6 +6,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,9 +17,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,10 +58,22 @@ object RequiredPermissions {
             )
         }
 
-    fun allGranted(context: Context): Boolean {
+    fun runtimeGranted(context: Context): Boolean {
         return runtime.all {
             ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
         }
+    }
+
+    /** "Allow all the time" exists (and is needed for background fixes) on Android 10+. */
+    fun backgroundLocationRequired(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+
+    fun backgroundLocationGranted(context: Context): Boolean {
+        if (!backgroundLocationRequired()) return true
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
     }
 }
 
@@ -69,7 +84,7 @@ fun PermissionHandler(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    var granted by remember { mutableStateOf(RequiredPermissions.allGranted(context)) }
+    var granted by remember { mutableStateOf(RequiredPermissions.runtimeGranted(context)) }
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -94,6 +109,41 @@ fun PermissionHandler(
         )
     }
 }
+
+/**
+ * Shown when a background entry point (the quick-settings tile) needs a location
+ * fix, but the app has not been granted "allow all the time".
+ */
+@Composable
+fun BackgroundLocationPrompt(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.permission_background_title)) },
+        text = { Text(stringResource(R.string.permission_background_rationale)) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    context.startActivity(appDetailsSettingsIntent(context))
+                }
+            ) {
+                Text(stringResource(R.string.permission_open_settings))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.permission_later))
+            }
+        }
+    )
+}
+
+private fun appDetailsSettingsIntent(context: Context): Intent =
+    Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.fromParts("package", context.packageName, null)
+    )
 
 @Composable
 fun BluetoothEnableGate(

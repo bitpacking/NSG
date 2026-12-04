@@ -83,6 +83,7 @@ import info.skyblond.nsp.service.CameraConnectionService
 import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.GpsState
 import info.skyblond.nsp.service.LogEntry
+import info.skyblond.nsp.ui.BackgroundLocationPrompt
 import info.skyblond.nsp.ui.BluetoothEnableGate
 import info.skyblond.nsp.ui.DiscoveredCameraDialog
 import info.skyblond.nsp.ui.FixAgeUnit
@@ -103,6 +104,9 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
+    /** Set when a background entry point asked for a fix without the background permission. */
+    private var showBackgroundLocationPrompt by mutableStateOf(false)
+
     /** Closes the UI when the notification's exit action stops the service underneath it. */
     private val exitReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -119,6 +123,9 @@ class MainActivity : ComponentActivity() {
         // A fresh manual launch re-enables the normal keep-alive behavior after an
         // explicit exit from the menu.
         CameraConnectionService.userExitRequested = false
+        if (savedInstanceState == null) {
+            handleBackgroundLocationPrompt(intent)
+        }
         enableEdgeToEdge()
         setContent {
             NikonSmartGPSTheme {
@@ -129,8 +136,31 @@ class MainActivity : ComponentActivity() {
                         MainScreen(viewModel = viewModel, onExit = ::exitApp)
                     }
                 }
+                if (showBackgroundLocationPrompt) {
+                    BackgroundLocationPrompt(
+                        onDismiss = { showBackgroundLocationPrompt = false }
+                    )
+                }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleBackgroundLocationPrompt(intent)
+    }
+
+    /**
+     * A quick-settings tile tap that could not send directly brings us here; ask for
+     * "allow all the time" only when it actually needs a background location fix.
+     */
+    private fun handleBackgroundLocationPrompt(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_BACKGROUND_LOCATION_PROMPT, false) != true) return
+        intent.removeExtra(EXTRA_BACKGROUND_LOCATION_PROMPT)
+        if (!RequiredPermissions.backgroundLocationRequired()) return
+        if (RequiredPermissions.backgroundLocationGranted(this)) return
+        showBackgroundLocationPrompt = true
     }
 
     /** Stops the foreground service for good, then closes the UI out of the task list. */
@@ -151,7 +181,7 @@ class MainActivity : ComponentActivity() {
         // Android 14+ requires the runtime permissions to be held before the
         // foreground service can call startForeground() with the connectedDevice
         // / location types; starting it without them crashes (SecurityException).
-        if (RequiredPermissions.allGranted(this)) {
+        if (RequiredPermissions.runtimeGranted(this)) {
             viewModel.startAndBindService()
         }
     }
@@ -160,6 +190,12 @@ class MainActivity : ComponentActivity() {
         unregisterReceiver(exitReceiver)
         super.onStop()
         viewModel.unbindService()
+    }
+
+    companion object {
+        /** Opened by a background action that needs "allow all the time" location. */
+        const val EXTRA_BACKGROUND_LOCATION_PROMPT =
+            "info.skyblond.nsp.BACKGROUND_LOCATION_PROMPT"
     }
 }
 
