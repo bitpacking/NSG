@@ -64,15 +64,6 @@ class NikonPairingEngine(
         )
     }
 
-    /**
-     * Extract the 8-byte ASCII camera serial number from stage 4.
-     */
-    fun extractSerial(stage4: PairingMessage): String {
-        return stage4.encode()
-            .copyOfRange(9, 17)
-            .toString(Charsets.US_ASCII)
-    }
-
     private fun generateDeviceId(): Long {
         // First byte on the wire must be 0x01. On a little-endian uint32 that means the LSB.
         val rnd = random.nextInt().toLong() and 0xFFFFFFFFL

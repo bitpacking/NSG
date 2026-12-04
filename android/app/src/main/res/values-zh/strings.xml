@@ -192,7 +192,6 @@
     <string name="log_autoextract_success">✅ 自动提取成功！相机接受了设备标识 %1$s，已保存并继续连接</string>
     <string name="log_salt_verification_failed">盐校验失败 - 握手中止</string>
     <string name="log_stage3_sent">已发送配对第 3 阶段</string>
-    <string name="log_camera_serial">相机序列号: %1$s</string>
     <string name="log_unexpected_pairing_data">意外的配对数据（步骤 %1$d）</string>
     <string name="log_writing_controller_name">写入控制器名称: %1$s</string>
     <string name="log_write_failed">写入失败: status=%1$d</string>

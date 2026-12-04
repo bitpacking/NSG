@@ -167,14 +167,7 @@ class NikonHandshake(
             }
 
             2 -> {
-                val stage4 = PairingMessage.decode(data)
-                val serial = pairingEngine.extractSerial(stage4)
-                Log.d(
-                    TAG,
-                    "Received stage 4: serial='$serial' " +
-                        "timestamp=${stage4.timestamp.toHexString()} raw=${data.toHex()}"
-                )
-                host.log(context.getString(R.string.log_camera_serial, serial))
+                Log.d(TAG, "Received stage 4: raw=${data.toHex()}")
                 // The smart-device flow sends no stage 5. The camera normally answers
                 // with 01 00 on NOT1; if that does not arrive, write the name anyway
                 // instead of hanging.

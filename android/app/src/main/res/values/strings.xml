@@ -195,7 +195,6 @@
     <string name="log_autoextract_success">✅ Auto-extraction succeeded! The camera accepted the device ID %1$s; saved and continuing</string>
     <string name="log_salt_verification_failed">Salt verification failed - handshake aborted</string>
     <string name="log_stage3_sent">Pairing stage 3 sent</string>
-    <string name="log_camera_serial">Camera serial: %1$s</string>
     <string name="log_unexpected_pairing_data">Unexpected pairing data (step %1$d)</string>
     <string name="log_writing_controller_name">Writing controller name: %1$s</string>
     <string name="log_write_failed">Write failed: status=%1$d</string>
