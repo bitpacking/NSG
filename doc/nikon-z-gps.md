@@ -43,7 +43,7 @@ xxxxxxxx-3dd4-4255-8d62-6dc7b9bd5561
 | `0x2000` | `00002000-3dd4-4255-8d62-6dc7b9bd5561`   | **PAIR** — write pairing messages, receive indications            |
 | `0x2008` | `00002008-3dd4-4255-8d62-6dc7b9bd5561`   | **NOT1** — success notification (`01 00`)                       |
 | `0x2002` | `00002002-3dd4-4255-8d62-6dc7b9bd5561`   | **ID** — write the controller’s friendly name                   |
-| `0x2006` | `00002006-3dd4-4255-8d62-6dc7b9bd5561`   | **TIME** — time sync (defined but not observed to be required)  |
+| `0x2006` | `00002006-3dd4-4255-8d62-6dc7b9bd5561`   | **TIME** — 10-byte UTC time plus timezone offsets for camera clock sync |
 | `0x2007` | `00002007-3dd4-4255-8d62-6dc7b9bd5561`   | **GEO** — GPS location payload (41 bytes)                         |
 | `0x200A` | `0000200a-3dd4-4255-8d62-6dc7b9bd5561`   | NOT2 — declared but unused in the smart mode flow               |
 
@@ -283,7 +283,9 @@ After the `ID` characteristic has been written, the camera switches from BLE pai
 Once the classic bond exists, the camera will allow the `GEO` characteristic to be written.
 
 
-The `TIME` characteristic (`0x2006`) payload is **10 bytes**. The time used in value should be UTC, and timezone info is provided via offsets.
+The `TIME` characteristic (`0x2006`) payload is **10 bytes**. The date and time
+fields hold **UTC time**; the camera converts them to local time using the
+timezone fields. Layout is little-endian on the wire.
 
 | Offset | Size | Field             | Description                        |
 |--------|------|-------------------|------------------------------------|
@@ -293,11 +295,14 @@ The `TIME` characteristic (`0x2006`) payload is **10 bytes**. The time used in v
 | 4      | 1    | hour              | 0–23                               |
 | 5      | 1    | minute            | 0–59                               |
 | 6      | 1    | second            | 0–59                               |
-| 7      | 1    | dst_offset        | Daylight-saving offset (semantics unknown) |
-| 8      | 1    | tz_offset_hours   | Timezone offset hours (semantics unknown)  |
-| 9      | 1    | tz_offset_minutes | Timezone offset minutes (semantics unknown) |
+| 7      | 1    | dst_offset        | Daylight-saving code: `0` none, `2` +30 min, `4` +60 min, `8` +120 min, `0xFF` other |
+| 8      | 1    | tz_offset_hours   | Standard offset hours, signed (east positive, west negative) |
+| 9      | 1    | tz_offset_minutes | Absolute value of the standard offset minutes |
 
-> **Note:** The camera won't update it's time using GPS payload.
+The daylight-saving amount is excluded from the standard offset fields and is
+encoded only in `dst_offset`.
+
+> **Note:** The camera won't update its time using the GPS payload.
 
 When getting ATT status 0x80, it means somehow the camera is rejecting the GPS.
 In this case, we should actively disconnect, then re-scan and reconnect (also re-handshake).
