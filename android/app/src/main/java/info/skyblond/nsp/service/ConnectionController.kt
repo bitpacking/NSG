@@ -64,6 +64,9 @@ class ConnectionController(
         fun onSessionDisconnected()
         fun onGeoWriteSuccess()
 
+        /** The camera reported its battery level in percent. */
+        fun onCameraBattery(percent: Int)
+
         /**
          * True when an automatic send is due (the auto-send interval has elapsed since
          * the last send). Used to decide whether to wake a sleeping camera for it.
@@ -844,6 +847,7 @@ class ConnectionController(
                 is BleEvent.BatteryLevel -> {
                     Log.d(TAG, "onEvent: BatteryLevel ${event.percent}%")
                     host.log(context.getString(R.string.log_battery_level, event.percent))
+                    host.onCameraBattery(event.percent)
                 }
                 is BleEvent.PairIndication -> {
                     Log.d(TAG, "onEvent: PairIndication ${event.data.size} bytes")

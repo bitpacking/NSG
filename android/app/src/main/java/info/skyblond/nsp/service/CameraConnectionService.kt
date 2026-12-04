@@ -77,6 +77,9 @@ class CameraConnectionService : Service(), ConnectionController.Host {
 
     private lateinit var sendCoordinator: SendCoordinator
 
+    /** Last battery percentage reported by the camera, or null before the first reading. */
+    private var cameraBatteryPercent: Int? = null
+
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
@@ -230,6 +233,11 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         connectionController.readBattery()
         if (settingsRepository.chimeManualOnly() && reason != SendReason.MANUAL) return
         playSendChime()
+    }
+
+    override fun onCameraBattery(percent: Int) {
+        cameraBatteryPercent = percent
+        refreshNotification()
     }
 
     override fun isAutoSendDue(): Boolean {
@@ -657,15 +665,17 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         )
     }
 
-    /** Notification title: when the last send happened, else a fallback. */
+    /** Notification title: when the last send happened, else a fallback, plus the battery. */
     private fun notificationTitle(): String {
         val gps = _gpsState.value
-        return when {
+        val title = when {
             gps.lastSendFailed -> getString(R.string.last_send_failed)
             gps.lastSentTime != null ->
                 getString(R.string.notification_title_last_sent, formatTime(gps.lastSentTime))
             else -> getString(R.string.notification_title_never_sent)
         }
+        val battery = cameraBatteryPercent ?: return title
+        return title + getString(R.string.notification_title_battery_suffix, battery)
     }
 
     private fun logEvent(message: String) {

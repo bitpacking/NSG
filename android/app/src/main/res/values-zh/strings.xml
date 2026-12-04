@@ -40,6 +40,7 @@
     <string name="notification_channel_description">保持与尼康相机的连接</string>
     <string name="notification_title_last_sent">上次发送 %1$s</string>
     <string name="notification_title_never_sent">尚未发送</string>
+    <string name="notification_title_battery_suffix">" · 相机电量 %1$d%%"</string>
 
     <!-- Main screen -->
     <string name="btn_pair_new_camera">配对新相机</string>
