@@ -42,6 +42,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "ConnectionController"
 private const val TIME_WRITE_TIMEOUT_MS = 10_000L
+// ATT error codes 0x80-0x9F are application-defined; the camera returns 0x80
+// when its clock differs too much from the timestamp in the GNSS payload.
+private const val GATT_APP_ERROR = 0x80
 
 /**
  * Owns the Bluetooth connection state machine: BLE scanning, the Nikon handshake,
@@ -1100,7 +1103,12 @@ class ConnectionController(
         }
         if (status != android.bluetooth.BluetoothGatt.GATT_SUCCESS) {
             Log.e(TAG, "Write failed on $uuid: status=$status")
-            host.log(context.getString(R.string.log_geo_write_rejected, status))
+            val messageRes = if (status == GATT_APP_ERROR) {
+                R.string.log_geo_write_rejected_clock
+            } else {
+                R.string.log_geo_write_rejected
+            }
+            host.log(context.getString(messageRes, status))
             // A rejected GEO write on an established session means the link cannot
             // be trusted; recover now instead of waiting for the write timeout.
             val camera = savedCamera

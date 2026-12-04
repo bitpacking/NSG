@@ -140,6 +140,7 @@
     <string name="log_auto_send_failed_link_lost">自动发送跳过：相机未就绪</string>
     <string name="log_user_disconnect">已断开连接</string>
     <string name="log_geo_write_rejected">相机拒绝了 GNSS 写入 (status=%1$d)</string>
+    <string name="log_geo_write_rejected_clock">相机拒绝了 GNSS 写入 (status=%1$d)，可能是手机与相机时钟偏差过大，请先执行「相机时间校准」后重试</string>
     <string name="log_time_sync_started">正在校准相机时间...</string>
     <string name="log_time_sync_success">相机时间校准完成</string>
     <string name="log_time_sync_rejected">相机拒绝了时间校准 (status=%1$d)</string>

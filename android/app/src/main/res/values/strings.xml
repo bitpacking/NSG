@@ -143,6 +143,7 @@
     <string name="log_auto_send_failed_link_lost">Auto-send skipped: camera not ready</string>
     <string name="log_user_disconnect">Disconnected</string>
     <string name="log_geo_write_rejected">Camera rejected the GNSS write (status=%1$d)</string>
+    <string name="log_geo_write_rejected_clock">Camera rejected the GNSS write (status=%1$d); the phone and camera clocks may differ too much — calibrate the camera clock and retry</string>
     <string name="log_time_sync_started">Calibrating camera clock...</string>
     <string name="log_time_sync_success">Camera clock calibrated</string>
     <string name="log_time_sync_rejected">Camera rejected the clock calibration (status=%1$d)</string>
