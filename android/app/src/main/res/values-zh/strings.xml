@@ -97,7 +97,7 @@
     <string name="interval_minutes">%1$d 分钟</string>
     <string name="interval_hours">%1$d 小时</string>
     <string name="spoof_name_label">相机端设备名（伪装名，可留空）</string>
-    <string name="spoof_name_placeholder">默认：nsg-poc</string>
+    <string name="spoof_name_placeholder">默认设备名称：%1$s</string>
     <string name="spoof_name_support">仅限英文和数字，最长 32 字符；填与 SnapBridge 相同的名字，相机将视为同一设备</string>
     <string name="fixed_device_id_label">固定设备标识（可选，8或16位十六进制）</string>
     <string name="fixed_device_id_placeholder">如 445D4B24 或 445D4B24981064F7；16位=设备ID+nonce</string>
@@ -163,7 +163,6 @@
     <string name="log_fixed_id_mismatch_reextract">固定设备标识与相机期望不一致（相机期望0x%1$08X，当前固定0x%2$08X），已自动清除并重新提取</string>
     <string name="log_paired_record_autocrack">检测到相机已有配对记录（期望设备ID=0x%1$08X），自动破解 SnapBridge 设备标识...</string>
     <string name="log_paired_record_adopt">相机已有配对记录（设备ID=0x%1$08X），直接采用该ID连接</string>
-    <string name="log_controller_name_generated">已自动生成控制器名称：%1$s</string>
     <string name="log_autoextract_in_progress">自动提取正在进行中，请稍候...</string>
     <string name="log_snapbridge_not_found_cannot_extract">未检测到 SnapBridge（%1$s），无法自动提取设备标识</string>
     <string name="error_snapbridge_not_installed">未安装 SnapBridge，无法自动提取</string>
@@ -204,7 +203,7 @@
     <string name="log_salt_verification_failed">盐校验失败 - 握手中止</string>
     <string name="log_stage3_sent">已发送配对第 3 阶段</string>
     <string name="log_unexpected_pairing_data">意外的配对数据（步骤 %1$d）</string>
-    <string name="log_writing_controller_name">写入控制器名称: %1$s</string>
+    <string name="log_writing_controller_name">写入设备名称: %1$s</string>
     <string name="log_write_failed">写入失败: status=%1$d</string>
     <string name="log_candidate_rejected_testing_next">候选被相机拒绝(status=%1$d)，1.5 秒后测试下一个...</string>
     <string name="log_pairing_write_rejected_retry">配对写入被相机拒绝(status=%1$d)（第 %2$d/2 次），1 秒后自动重试...</string>

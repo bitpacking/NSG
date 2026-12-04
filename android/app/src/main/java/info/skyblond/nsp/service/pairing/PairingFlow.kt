@@ -53,8 +53,6 @@ class PairingFlow(
         /** Stops the owner's reconnect scan; the BLE scanner is shared and only one scan may run. */
         fun stopReconnectScan()
 
-        fun ensureSpoofName()
-
         /** Hands the selected camera back to the owner to open the BLE link. */
         fun beginPairingConnection(
             device: BluetoothDevice?,
@@ -150,7 +148,6 @@ class PairingFlow(
             stop()
             host.beginPairingSelection(cameraName = camera.name)
             host.resetConnectionRetries()
-            host.ensureSpoofName()
             val advertised = camera.manufacturerData?.let { BleHelpers.extractAdvertisedDeviceId(it) }
             val fixedDevice = settings.fixedDeviceId()
             if (advertised != null && fixedDevice != null && advertised != fixedDevice) {

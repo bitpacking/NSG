@@ -99,7 +99,7 @@
     <string name="interval_minutes">%1$d min</string>
     <string name="interval_hours">%1$d h</string>
     <string name="spoof_name_label">Camera-side device name (optional)</string>
-    <string name="spoof_name_placeholder">Default: nsg-poc</string>
+    <string name="spoof_name_placeholder">Default device name: %1$s</string>
     <string name="spoof_name_support">ASCII only, max 32 chars; matching SnapBridge\'s name makes the camera treat this app as the same device</string>
     <string name="fixed_device_id_label">Fixed device ID (optional, 8 or 16 hex)</string>
     <string name="fixed_device_id_placeholder">e.g. 445D4B24 or 445D4B24981064F7; 16 hex = device+nonce</string>
@@ -166,7 +166,6 @@
     <string name="log_fixed_id_mismatch_reextract">Fixed device ID no longer matches the camera (camera expects 0x%1$08X, fixed 0x%2$08X); cleared it and re-extracting</string>
     <string name="log_paired_record_autocrack">Camera already has a pairing record (expects device ID=0x%1$08X). Auto-cracking the SnapBridge device ID...</string>
     <string name="log_paired_record_adopt">Camera already paired (device ID=0x%1$08X); connecting with that ID directly</string>
-    <string name="log_controller_name_generated">Auto-generated controller name: %1$s</string>
     <string name="log_autoextract_in_progress">Auto-extraction in progress, please wait...</string>
     <string name="log_snapbridge_not_found_cannot_extract">SnapBridge (%1$s) not found; cannot auto-extract the device ID</string>
     <string name="error_snapbridge_not_installed">SnapBridge not installed; cannot auto-extract</string>
@@ -207,7 +206,7 @@
     <string name="log_salt_verification_failed">Salt verification failed - handshake aborted</string>
     <string name="log_stage3_sent">Pairing stage 3 sent</string>
     <string name="log_unexpected_pairing_data">Unexpected pairing data (step %1$d)</string>
-    <string name="log_writing_controller_name">Writing controller name: %1$s</string>
+    <string name="log_writing_controller_name">Writing device name: %1$s</string>
     <string name="log_write_failed">Write failed: status=%1$d</string>
     <string name="log_candidate_rejected_testing_next">Candidate rejected (status=%1$d); testing the next one in 1.5s...</string>
     <string name="log_pairing_write_rejected_retry">Pairing write rejected (status=%1$d) (attempt %2$d/2); retrying in 1s...</string>

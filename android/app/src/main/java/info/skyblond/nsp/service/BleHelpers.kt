@@ -1,12 +1,10 @@
 package info.skyblond.nsp.service
 
 import android.bluetooth.le.ScanRecord
-import android.os.Build
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.Random
 
 /**
  * Parsed Nikon (company 0x0399) manufacturer data: the controller device ID the camera
@@ -27,7 +25,7 @@ private const val NIKON_COMPANY_ID = 0x0399
 
 /** Small, dependency-free helpers shared by the pairing session and the service. */
 object BleHelpers {
-    const val DEFAULT_CONTROLLER_NAME = "nsg-poc"
+    const val DEFAULT_CONTROLLER_NAME = "NikonSmartGNSS"
 
     /**
      * Case-insensitive exact match, or one name being a prefix of the other (some ROMs
@@ -40,20 +38,6 @@ object BleHelpers {
         val b = targetName.trim().lowercase(Locale.ROOT)
         val (shorter, longer) = if (a.length <= b.length) a to b else b to a
         return a == b || (shorter.length >= 4 && longer.startsWith(shorter))
-    }
-
-    /**
-     * SnapBridge-style controller name: "Android_" + sanitized Build.MODEL + "_%04d".
-     */
-    fun generateSnapBridgeControllerName(): String {
-        val model = Build.MODEL.replace(Regex("[^\\x21-\\x7e]"), "_")
-        val suffix = String.format(Locale.US, "_%04d", Random().nextInt(10000))
-        val clientName = if (model.length > 31 - suffix.length) {
-            model.substring(0, 31 - suffix.length) + suffix
-        } else {
-            model + suffix
-        }
-        return "Android_" + clientName
     }
 
     fun formatTimestamp(ms: Long): String {

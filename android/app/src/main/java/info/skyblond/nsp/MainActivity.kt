@@ -78,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import info.skyblond.nsp.data.SettingsRepository
+import info.skyblond.nsp.service.BleHelpers
 import info.skyblond.nsp.service.CameraConnectionService
 import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.GpsState
@@ -1232,7 +1233,14 @@ private fun SpoofNameField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(stringResource(R.string.spoof_name_label)) },
-        placeholder = { Text(stringResource(R.string.spoof_name_placeholder)) },
+        placeholder = {
+            Text(
+                stringResource(
+                    R.string.spoof_name_placeholder,
+                    BleHelpers.DEFAULT_CONTROLLER_NAME
+                )
+            )
+        },
         singleLine = true,
         modifier = modifier
     )

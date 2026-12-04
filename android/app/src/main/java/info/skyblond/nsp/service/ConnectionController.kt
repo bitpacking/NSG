@@ -412,7 +412,6 @@ class ConnectionController(
             updateSavedCamera(camera)
             adoptedDeviceId = null
             reconnectScanPausedLogged = false
-            ensureSpoofName()
             controllerName = camera.controllerName.ifBlank {
                 settings.spoofControllerName() ?: BleHelpers.DEFAULT_CONTROLLER_NAME
             }
@@ -423,18 +422,6 @@ class ConnectionController(
             connection.begin(wake, resetRetries = true)
             startReconnectScan(camera)
         }
-    }
-
-    /**
-     * Automatically fill the controller name the camera will display, using the exact
-     * SnapBridge algorithm: "Android_" + sanitized Build.MODEL + "_%04d" random suffix.
-     * Only generates once (persists), so it stays stable across sessions like SnapBridge.
-     */
-    override fun ensureSpoofName() {
-        if (!settings.spoofControllerName().isNullOrBlank()) return
-        val name = BleHelpers.generateSnapBridgeControllerName()
-        settings.setSpoofControllerName(name)
-        host.log(context.getString(R.string.log_controller_name_generated, name))
     }
 
     /** Starts SnapBridge device ID recovery for the given camera. */
