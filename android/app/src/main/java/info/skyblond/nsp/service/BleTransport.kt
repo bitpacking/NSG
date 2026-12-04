@@ -43,4 +43,6 @@ class BleTransport(
     }
 
     fun writeGeo(bytes: ByteArray): Boolean = manager?.writeGeo(bytes) ?: false
+
+    fun readBattery(): Boolean = manager?.readBattery() ?: false
 }

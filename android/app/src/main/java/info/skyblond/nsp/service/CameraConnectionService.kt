@@ -184,13 +184,22 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         val reason = sendCoordinator.onLinkReady(
             autoSendDue = isAutoSendDue(),
             autoWakeEnabled = settingsRepository.wakeInDeepSleep()
-        ) ?: return
+        )
+        if (reason == null) {
+            // Nothing to send, so the link is idle and safe for the battery read.
+            connectionController.readBattery()
+            return
+        }
         serviceScope.launch {
             val location = fetchLocation(LOCATION_TIMEOUT_MS)
             if (location != null && state.value == ConnectionState.Ready) {
-                if (sendGeo(location, reason) && reason == SendReason.MANUAL) {
+                val sent = sendGeo(location, reason)
+                if (sent && reason == SendReason.MANUAL) {
                     logEvent(getString(R.string.log_gps_sent_manually))
                 }
+                // A queued write reads the battery on its acknowledgement; only a
+                // refused one leaves the link idle right now.
+                if (!sent) connectionController.readBattery()
             } else {
                 val failed = if (location == null) {
                     sendCoordinator.onFixMissing()
@@ -199,6 +208,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                 }
                 // Only a manual send is surfaced; an auto or catch-up miss is silent.
                 if (failed != null) reportSendFailure()
+                connectionController.readBattery()
             }
         }
     }
@@ -216,6 +226,8 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         // session's manual-wake intent.
         wakeSendTimeoutJob?.cancel()
         connectionController.cancelManualWake()
+        // The write is acknowledged, so no GATT operation is in flight any more.
+        connectionController.readBattery()
         if (settingsRepository.chimeManualOnly() && reason != SendReason.MANUAL) return
         playSendChime()
     }

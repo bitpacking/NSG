@@ -92,6 +92,7 @@ class ConnectionController(
     private var adoptedDeviceId: Long? = null
     private var lastAdvertisedDevice: Long? = null
     private var lastAutoWakeAttempt = 0L
+    private var batteryReadRequested = false
 
     val discoveredCameras: StateFlow<List<DiscoveredCamera>>
         get() = pairingFlow.discoveredCameras
@@ -247,6 +248,17 @@ class ConnectionController(
             updateReconnectState()
         }
         return queued
+    }
+
+    /**
+     * Reads the camera battery once per link, after the handshake authenticated this
+     * controller and no other GATT operation is in flight. Repeated calls are no-ops.
+     */
+    fun readBattery() {
+        if (batteryReadRequested) return
+        if (!transport.isConnected) return
+        batteryReadRequested = true
+        transport.readBattery()
     }
 
     /**
@@ -794,6 +806,10 @@ class ConnectionController(
                     Log.d(TAG, "onEvent: MtuChanged mtu=${event.mtu}")
                     host.log(context.getString(R.string.log_mtu_set, event.mtu))
                 }
+                is BleEvent.BatteryLevel -> {
+                    Log.d(TAG, "onEvent: BatteryLevel ${event.percent}%")
+                    host.log(context.getString(R.string.log_battery_level, event.percent))
+                }
                 is BleEvent.PairIndication -> {
                     Log.d(TAG, "onEvent: PairIndication ${event.data.size} bytes")
                     handshake.onPairIndication(event.data)
@@ -915,6 +931,7 @@ class ConnectionController(
             Log.w(TAG, "connectCurrentDevice: no current device")
             return
         }
+        batteryReadRequested = false
         bonding.resetAttempt()
         scanController.stop(reconnectScanCallback)
         reconnectScanCallback = null

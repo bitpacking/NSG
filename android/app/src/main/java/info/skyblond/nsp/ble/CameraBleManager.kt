@@ -93,6 +93,26 @@ class CameraBleManager(
         enableIndication(pair)
     }
 
+    /**
+     * Reads the camera battery level. Must only be called on an authenticated,
+     * otherwise idle link: the camera drops the connection when an unknown
+     * controller touches characteristics before the handshake completes.
+     */
+    fun readBattery(): Boolean {
+        val gatt = this.gatt ?: return false
+        val battery = gatt.getService(SERVICE_UUID)?.getCharacteristic(BATTERY_UUID)
+        if (battery == null) {
+            Log.d(TAG, "Battery characteristic not present")
+            return false
+        }
+        if (battery.properties and BluetoothGattCharacteristic.PROPERTY_READ == 0) {
+            Log.d(TAG, "Battery characteristic is not readable (properties=${battery.properties})")
+            return false
+        }
+        Log.d(TAG, "Reading battery level")
+        return gatt.readCharacteristic(battery)
+    }
+
     fun writePairMessage(bytes: ByteArray) {
         Log.d(TAG, "Writing PAIR message (${bytes.size} bytes)")
         writeCharacteristic(PAIR_UUID, bytes)
@@ -205,6 +225,38 @@ class CameraBleManager(
         }
     }
 
+    override fun onCharacteristicRead(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+        status: Int
+    ) {
+        Log.d(TAG, "onCharacteristicRead (API33) ${characteristic.uuid} status=$status")
+        handleCharacteristicRead(characteristic.uuid, value, status)
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION")
+    @Deprecated("Deprecated in Java")
+    override fun onCharacteristicRead(
+        gatt: BluetoothGatt,
+        characteristic: BluetoothGattCharacteristic,
+        status: Int
+    ) {
+        Log.d(TAG, "onCharacteristicRead ${characteristic.uuid} status=$status")
+        handleCharacteristicRead(characteristic.uuid, characteristic.value, status)
+    }
+
+    private fun handleCharacteristicRead(uuid: UUID, value: ByteArray?, status: Int) {
+        if (uuid != BATTERY_UUID) return
+        if (status == BluetoothGatt.GATT_SUCCESS && value != null && value.isNotEmpty()) {
+            val percent = value[0].toInt() and 0xFF
+            Log.d(TAG, "Battery level: $percent%")
+            listener.onEvent(BleEvent.BatteryLevel(percent))
+        } else {
+            Log.w(TAG, "Battery read failed: status=$status size=${value?.size ?: 0}")
+        }
+    }
+
     override fun onCharacteristicWrite(
         gatt: BluetoothGatt,
         characteristic: BluetoothGattCharacteristic,
@@ -288,6 +340,7 @@ class CameraBleManager(
         private const val KNOCK_HOLD_MS = 50L
 
         val SERVICE_UUID = UUID.fromString("0000de00-3dd4-4255-8d62-6dc7b9bd5561")
+        val BATTERY_UUID = UUID.fromString("00002a19-3dd4-4255-8d62-6dc7b9bd5561")
         val PAIR_UUID = UUID.fromString("00002000-3dd4-4255-8d62-6dc7b9bd5561")
         val NOT1_UUID = UUID.fromString("00002008-3dd4-4255-8d62-6dc7b9bd5561")
         val ID_UUID = UUID.fromString("00002002-3dd4-4255-8d62-6dc7b9bd5561")

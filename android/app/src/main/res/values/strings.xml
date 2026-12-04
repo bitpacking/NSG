@@ -181,6 +181,7 @@
     <string name="log_camera_found_expects_id">Camera found: expects device ID=0x%1$08X (%2$s, RSSI=%3$d)</string>
     <string name="log_device_id_mismatch_adopt">Device ID mismatch (saved 0x%1$08X, camera expects 0x%2$08X); adopting the camera ID, no need to delete pairings</string>
     <string name="log_mtu_set">MTU set to %1$d</string>
+    <string name="log_battery_level">Camera battery: %1$d%%</string>
     <string name="error_camera_disconnected">Camera disconnected</string>
     <string name="log_camera_lost_reconnecting">Camera disconnected; reconnecting automatically...</string>
     <string name="log_connection_rejected_rescan">Connection rejected by camera; rescanning to adopt the expected device ID (attempt %1$d/2)</string>
