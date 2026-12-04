@@ -259,6 +259,7 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
     val connected = uiState.connectionState is ConnectionState.Ready ||
         uiState.connectionState is ConnectionState.Busy
     val connectionInProgress = uiState.connectionState is ConnectionState.Scanning ||
+        uiState.connectionState is ConnectionState.Waking ||
         uiState.connectionState is ConnectionState.Connecting ||
         uiState.connectionState is ConnectionState.Discovering ||
         uiState.connectionState is ConnectionState.Pairing ||
@@ -728,6 +729,7 @@ private fun connectionStatusColor(state: ConnectionState): Color = when (state) 
     is ConnectionState.Busy -> MaterialTheme.colorScheme.primary
     is ConnectionState.Idle -> MaterialTheme.colorScheme.outline
     is ConnectionState.Sleeping -> MaterialTheme.colorScheme.outline
+    is ConnectionState.Paused -> MaterialTheme.colorScheme.outline
     else -> inProgressColor()
 }
 

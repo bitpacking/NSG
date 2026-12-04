@@ -243,9 +243,10 @@ class ConnectionStateMachineTest {
     @Test
     fun projectorMapsLifecycleStates() {
         assertEquals(LinkUiState.IDLE, ConnectionProjector.project(LinkState.Idle))
-        assertEquals(LinkUiState.CONNECTING, ConnectionProjector.project(LinkState.Scanning(1)))
-        assertEquals(LinkUiState.CONNECTING, ConnectionProjector.project(LinkState.Knocking(1)))
-        assertEquals(LinkUiState.CONNECTING, ConnectionProjector.project(LinkState.BatteryPaused))
+        assertEquals(LinkUiState.SCANNING, ConnectionProjector.project(LinkState.Scanning(1)))
+        assertEquals(LinkUiState.WAKING, ConnectionProjector.project(LinkState.Knocking(1)))
+        assertEquals(LinkUiState.PAUSED, ConnectionProjector.project(LinkState.BatteryPaused))
+        assertEquals(LinkUiState.CONNECTING, ConnectionProjector.project(LinkState.Connecting(false)))
         assertEquals(LinkUiState.CONNECTING, ConnectionProjector.project(LinkState.Backoff(0)))
         assertEquals(LinkUiState.SLEEPING, ConnectionProjector.project(LinkState.Sleeping))
         assertEquals(LinkUiState.DISCOVERING, ConnectionProjector.project(LinkState.Discovering(false)))

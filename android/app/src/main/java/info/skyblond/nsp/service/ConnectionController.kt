@@ -212,6 +212,9 @@ class ConnectionController(
     private fun updateReconnectState() {
         when (ConnectionProjector.project(connection.state)) {
             LinkUiState.IDLE -> host.updateState(ConnectionState.Idle)
+            LinkUiState.SCANNING -> host.updateState(ConnectionState.Scanning)
+            LinkUiState.WAKING -> host.updateState(ConnectionState.Waking)
+            LinkUiState.PAUSED -> host.updateState(ConnectionState.Paused)
             LinkUiState.CONNECTING -> host.updateState(ConnectionState.Connecting)
             LinkUiState.DISCOVERING -> host.updateState(ConnectionState.Discovering)
             LinkUiState.PAIRING -> host.updateState(ConnectionState.Pairing)
@@ -271,7 +274,8 @@ class ConnectionController(
         if (current is ConnectionState.Ready || current is ConnectionState.Busy) return true
         val camera = savedCamera ?: settings.lastUsedCamera()
         if (camera == null) return false
-        val midHandshake = current is ConnectionState.Connecting ||
+        val midHandshake = current is ConnectionState.Waking ||
+            current is ConnectionState.Connecting ||
             current is ConnectionState.Discovering ||
             current is ConnectionState.Pairing ||
             current is ConnectionState.Bonding
@@ -394,6 +398,14 @@ class ConnectionController(
             lastAutoWakeMillis = lastAutoWakeAttempt
         )
 
+    /** True while the session is waiting on camera advertisements instead of a live link. */
+    private fun isWaitingForCamera(): Boolean {
+        val state = host.currentState()
+        return state is ConnectionState.Scanning ||
+            state is ConnectionState.Paused ||
+            state is ConnectionState.Sleeping
+    }
+
     /** True when a threshold is set and the phone is below it while unplugged. */
     private fun shouldPauseScanForBattery(): Boolean =
         ScanPolicy.shouldPauseForBattery(
@@ -417,10 +429,7 @@ class ConnectionController(
         reconnectScanRetryJob?.cancel()
         reconnectScanRetryJob = scope.launch {
             delay(ScanPolicy.BATTERY_RECHECK_MS)
-            if ((host.currentState() is ConnectionState.Connecting ||
-                    host.currentState() is ConnectionState.Sleeping) &&
-                savedCamera?.address == camera.address
-            ) {
+            if (isWaitingForCamera() && savedCamera?.address == camera.address) {
                 startReconnectScan(camera)
             }
         }
@@ -709,10 +718,7 @@ class ConnectionController(
                 }
                 reconnectScanRetryJob = scope.launch {
                     delay(cycle.delayMs)
-                    if ((host.currentState() is ConnectionState.Connecting ||
-                            host.currentState() is ConnectionState.Sleeping) &&
-                        savedCamera?.address == camera.address
-                    ) {
+                    if (isWaitingForCamera() && savedCamera?.address == camera.address) {
                         startReconnectScan(camera)
                     }
                 }

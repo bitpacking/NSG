@@ -17,6 +17,8 @@
     <!-- Connection states -->
     <string name="state_idle">空闲</string>
     <string name="state_scanning">扫描中...</string>
+    <string name="state_waking">正在唤醒相机...</string>
+    <string name="state_paused">电量过低，扫描已暂停</string>
     <string name="state_connecting">连接中...</string>
     <string name="state_discovering">发现服务中...</string>
     <string name="state_pairing">配对中...</string>

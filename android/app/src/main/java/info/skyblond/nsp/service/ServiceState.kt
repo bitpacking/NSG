@@ -6,6 +6,12 @@ import info.skyblond.nsp.R
 sealed class ConnectionState {
     data object Idle : ConnectionState()
     data object Scanning : ConnectionState()
+
+    /** A deeply sleeping camera is being woken with short knock connections. */
+    data object Waking : ConnectionState()
+
+    /** Reconnect scanning is paused because the battery is below the configured level. */
+    data object Paused : ConnectionState()
     data object Connecting : ConnectionState()
     data object Discovering : ConnectionState()
     data object Pairing : ConnectionState()
@@ -20,6 +26,8 @@ sealed class ConnectionState {
     fun label(context: Context): String = when (this) {
         is Idle -> context.getString(R.string.state_idle)
         is Scanning -> context.getString(R.string.state_scanning)
+        is Waking -> context.getString(R.string.state_waking)
+        is Paused -> context.getString(R.string.state_paused)
         is Connecting -> context.getString(R.string.state_connecting)
         is Discovering -> context.getString(R.string.state_discovering)
         is Pairing -> context.getString(R.string.state_pairing)
