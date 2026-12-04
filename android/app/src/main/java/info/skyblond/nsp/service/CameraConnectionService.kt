@@ -111,6 +111,9 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == NotificationHelper.ACTION_EXIT) {
             userExitRequested = true
+            // A visible activity holds a binding to this service, so stopSelf() alone
+            // would leave it alive and the UI on screen. Ask the UI to close itself.
+            sendBroadcast(Intent(ACTION_EXIT_UI).setPackage(packageName))
             disconnect()
             return START_NOT_STICKY
         }
@@ -680,6 +683,9 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     }
 
     companion object {
+        /** Sent to the running UI so an exit from the notification also closes the activity. */
+        const val ACTION_EXIT_UI = "info.skyblond.nsp.EXIT_UI"
+
         /**
          * Set while the user is exiting the app on purpose so [onTaskRemoved] does
          * not restart the service. Cleared on the next manual launch.

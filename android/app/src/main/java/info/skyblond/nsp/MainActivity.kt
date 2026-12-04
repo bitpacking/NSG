@@ -1,8 +1,10 @@
 package info.skyblond.nsp
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Bundle
@@ -74,6 +76,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.CameraConnectionService
 import info.skyblond.nsp.service.ConnectionState
@@ -98,6 +101,17 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+
+    /** Closes the UI when the notification's exit action stops the service underneath it. */
+    private val exitReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != CameraConnectionService.ACTION_EXIT_UI) return
+            // The service already stopped itself; close the task so the UI's binding
+            // cannot keep the service alive after the exit.
+            stopService(Intent(this@MainActivity, CameraConnectionService::class.java))
+            finishAndRemoveTask()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -127,6 +141,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        ContextCompat.registerReceiver(
+            this,
+            exitReceiver,
+            IntentFilter(CameraConnectionService.ACTION_EXIT_UI),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         // Android 14+ requires the runtime permissions to be held before the
         // foreground service can call startForeground() with the connectedDevice
         // / location types; starting it without them crashes (SecurityException).
@@ -136,6 +156,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        unregisterReceiver(exitReceiver)
         super.onStop()
         viewModel.unbindService()
     }
