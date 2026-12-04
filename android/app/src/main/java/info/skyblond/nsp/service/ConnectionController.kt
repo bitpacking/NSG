@@ -30,6 +30,7 @@ import info.skyblond.nsp.service.pairing.ClassicBonding
 import info.skyblond.nsp.service.pairing.NikonHandshake
 import info.skyblond.nsp.service.pairing.PairingFlow
 import info.skyblond.nsp.service.send.WakePolicy
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -37,8 +38,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "ConnectionController"
+private const val TIME_WRITE_TIMEOUT_MS = 10_000L
 
 /**
  * Owns the Bluetooth connection state machine: BLE scanning, the Nikon handshake,
@@ -101,6 +104,7 @@ class ConnectionController(
     private var cameraInfoLogged = false
     private var linkReady = false
     private var identityRecoveryAttempted = false
+    private var pendingTimeWrite: CompletableDeferred<Int>? = null
 
     val discoveredCameras: StateFlow<List<DiscoveredCamera>>
         get() = pairingFlow.discoveredCameras
@@ -282,6 +286,34 @@ class ConnectionController(
             updateReconnectState()
         }
         return queued
+    }
+
+    /**
+     * Writes a TIME payload and waits for its GATT acknowledgement. The session stays
+     * in Busy until the write completes, so a GEO write cannot overlap it.
+     * Returns the GATT status, or null when the write was refused, timed out, or
+     * another calibration is already pending.
+     */
+    suspend fun writeTime(payload: ByteArray): Int? {
+        if (pendingTimeWrite != null) return null
+        if (host.currentState() !is ConnectionState.Ready) return null
+        val deferred = CompletableDeferred<Int>()
+        pendingTimeWrite = deferred
+        if (!transport.writeTime(payload)) {
+            pendingTimeWrite = null
+            return null
+        }
+        connection.onWriteStarted()
+        updateReconnectState()
+        val status = withTimeoutOrNull(TIME_WRITE_TIMEOUT_MS) { deferred.await() }
+        if (status == null) {
+            pendingTimeWrite = null
+            if (host.currentState() is ConnectionState.Busy) {
+                connection.onWriteFinished()
+                updateReconnectState()
+            }
+        }
+        return status
     }
 
     /**
@@ -1052,6 +1084,16 @@ class ConnectionController(
 
     private fun handleWriteDone(uuid: java.util.UUID, status: Int) {
         Log.d(TAG, "handleWriteDone: uuid=$uuid status=$status")
+        if (uuid == CameraBleManager.TIME_UUID) {
+            val pending = pendingTimeWrite
+            pendingTimeWrite = null
+            if (host.currentState() is ConnectionState.Busy) {
+                connection.onWriteFinished()
+                updateReconnectState()
+            }
+            pending?.complete(status)
+            return
+        }
         if (uuid != CameraBleManager.GEO_UUID) {
             handshake.onWriteDone(uuid, status)
             return

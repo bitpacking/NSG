@@ -44,6 +44,8 @@ class BleTransport(
 
     fun writeGeo(bytes: ByteArray): Boolean = manager?.writeGeo(bytes) ?: false
 
+    fun writeTime(bytes: ByteArray): Boolean = manager?.writeTime(bytes) ?: false
+
     fun readBattery(): Boolean = manager?.readBattery() ?: false
 
     fun readCameraInfo() {

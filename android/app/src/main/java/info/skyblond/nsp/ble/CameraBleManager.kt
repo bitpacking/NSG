@@ -171,6 +171,12 @@ class CameraBleManager(
         return writeCharacteristic(GEO_UUID, bytes)
     }
 
+    /** Returns false when GATT refused to queue the write (no callback will follow). */
+    fun writeTime(bytes: ByteArray): Boolean {
+        Log.d(TAG, "Writing TIME payload (${bytes.size} bytes)")
+        return writeCharacteristic(TIME_UUID, bytes)
+    }
+
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         Log.d(TAG, "onConnectionStateChange status=$status newState=$newState")
         if (status != BluetoothGatt.GATT_SUCCESS) {
@@ -400,6 +406,7 @@ class CameraBleManager(
         val NOT1_UUID = UUID.fromString("00002008-3dd4-4255-8d62-6dc7b9bd5561")
         val ID_UUID = UUID.fromString("00002002-3dd4-4255-8d62-6dc7b9bd5561")
         val GEO_UUID = UUID.fromString("00002007-3dd4-4255-8d62-6dc7b9bd5561")
+        val TIME_UUID = UUID.fromString("00002006-3dd4-4255-8d62-6dc7b9bd5561")
         val CAMERA_NAME_UUID = UUID.fromString("00002003-3dd4-4255-8d62-6dc7b9bd5561")
         val CAMERA_SERIAL_UUID = UUID.fromString("0000200b-3dd4-4255-8d62-6dc7b9bd5561")
         val CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
