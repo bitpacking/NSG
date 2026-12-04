@@ -23,13 +23,16 @@ sealed interface SendState {
  * flags in sync. Coroutines, timers and Android APIs stay in the service; this
  * class only decides what should happen next.
  */
-class SendCoordinator(private val now: () -> Long = System::currentTimeMillis) {
+class SendCoordinator(
+    private val now: () -> Long = System::currentTimeMillis,
+    initialLastSentAtMillis: Long = 0L,
+) {
 
     var state: SendState = SendState.Idle
         private set
 
     /** When the last payload was queued, used for auto-send due checks and catch-up suppression. */
-    var lastSentAtMillis: Long = 0L
+    var lastSentAtMillis: Long = initialLastSentAtMillis
         private set
 
     /** True from a manual wake request until that send completes or times out. */

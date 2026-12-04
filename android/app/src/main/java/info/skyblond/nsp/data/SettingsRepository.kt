@@ -161,6 +161,17 @@ class SettingsRepository(context: Context) {
         prefs.edit().putBoolean(KEY_WAKE_IN_DEEP_SLEEP, enabled).apply()
     }
 
+    /**
+     * Wall-clock time of the last queued GNSS write, or 0 when none has happened.
+     * Persisted so a restarted service does not treat a recent send as never sent
+     * and fire a catch-up right after reconnecting.
+     */
+    fun lastSentAtMillis(): Long = prefs.getLong(KEY_LAST_SENT_AT, 0L)
+
+    fun setLastSentAtMillis(millis: Long) {
+        prefs.edit().putLong(KEY_LAST_SENT_AT, millis).apply()
+    }
+
     fun removeCamera(camera: PairedCamera) {
         val current = loadSavedCameras().toMutableList()
         current.removeAll { it.name == camera.name }
@@ -195,6 +206,7 @@ class SettingsRepository(context: Context) {
         private const val KEY_SCAN_PAUSE_BATTERY = "scan_pause_battery_percent"
         private const val KEY_NOTIFICATION_EXIT_BUTTON = "notification_exit_button"
         private const val KEY_WAKE_IN_DEEP_SLEEP = "wake_in_deep_sleep"
+        private const val KEY_LAST_SENT_AT = "last_sent_at_millis"
         private const val DEFAULT_SCAN_PAUSE_BATTERY = 20
     }
 }

@@ -76,6 +76,15 @@ class SendCoordinatorTest {
     }
 
     @Test
+    fun aRestoredSendTimeSuppressesTheImmediateCatchUp() {
+        val restored = SendCoordinator(now = { nowMillis }, initialLastSentAtMillis = 1_000L)
+        assertEquals(1_000L, restored.lastSentAtMillis)
+
+        nowMillis = 1_000L + SendCoordinator.CATCH_UP_MIN_AGE_MS - 1
+        assertNull(restored.onLinkReady(autoSendDue = false, autoWakeEnabled = false))
+    }
+
+    @Test
     fun linkReadyDoesNotRestartAnInFlightSend() {
         coordinator.beginSend(SendReason.MANUAL)
         coordinator.beginWrite()

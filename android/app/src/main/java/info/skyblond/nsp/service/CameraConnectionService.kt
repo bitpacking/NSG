@@ -75,7 +75,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
 
     private val locationMutex = Mutex()
 
-    private val sendCoordinator = SendCoordinator()
+    private lateinit var sendCoordinator: SendCoordinator
 
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
@@ -101,6 +101,11 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     override fun onCreate() {
         super.onCreate()
         settingsRepository = SettingsRepository(this)
+        val lastSent = settingsRepository.lastSentAtMillis()
+        sendCoordinator = SendCoordinator(initialLastSentAtMillis = lastSent)
+        if (lastSent > 0L) {
+            _gpsState.update { it.copy(lastSentTime = lastSent) }
+        }
         connectionController = ConnectionController(this, serviceScope, settingsRepository, this)
         connectionController.registerReceivers()
         _defaultCameraName.value = settingsRepository.defaultConnectCameraName()
@@ -492,6 +497,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         }
         sendCoordinator.onWriteQueued()
         val sentAt = sendCoordinator.lastSentAtMillis
+        settingsRepository.setLastSentAtMillis(sentAt)
         _gpsState.update { it.copy(lastSentTime = sentAt, lastSendFailed = false) }
         // The session projects ConnectionState.Busy as soon as the write is queued.
         geoTimeoutJob?.cancel()
