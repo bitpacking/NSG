@@ -37,7 +37,10 @@ class ConnectionStateMachineTest {
     @Test
     fun sleepingCameraStaysSleepingWhileScanning() {
         machine.begin(WakeIntent.NONE, resetRetries = true)
-        assertEquals(DeepSleepAction.STAY_SLEEPING, machine.onDeepSleep(allowWake = false))
+        assertEquals(
+            DeepSleepAction.STAY_SLEEPING,
+            machine.onDeepSleep(allowWake = false, quickWakeUp = false)
+        )
         assertEquals(LinkState.Sleeping, machine.state)
         machine.onScanStarted()
         assertEquals(LinkState.Sleeping, machine.state)
@@ -46,11 +49,82 @@ class ConnectionStateMachineTest {
     }
 
     @Test
-    fun allowingAWakeEntersAProbeConnection() {
+    fun quickWakeCameraConnectsWithoutKnocking() {
         machine.begin(WakeIntent.MANUAL, resetRetries = true)
-        assertEquals(DeepSleepAction.CONNECT, machine.onDeepSleep(allowWake = true))
+        assertEquals(
+            DeepSleepAction.CONNECT,
+            machine.onDeepSleep(allowWake = true, quickWakeUp = true)
+        )
         assertEquals(LinkState.Connecting(wakeProbe = true), machine.state)
         assertEquals(LinkState.Discovering(wakeProbe = true), machine.onConnected())
+        assertFalse(machine.wakeInProgress)
+    }
+
+    @Test
+    fun deepSleepCameraWithoutQuickWakeIsKnocked() {
+        machine.begin(WakeIntent.MANUAL, resetRetries = true)
+        assertEquals(
+            DeepSleepAction.KNOCK,
+            machine.onDeepSleep(allowWake = true, quickWakeUp = false)
+        )
+        assertEquals(LinkState.Knocking(1), machine.state)
+        assertEquals(1, machine.knockAttempts)
+        assertTrue(machine.isKnocking)
+        machine.onKnockDisconnected()
+        assertEquals(LinkState.Scanning(0), machine.state)
+        assertFalse(machine.isKnocking)
+        assertTrue(machine.wakeInProgress)
+    }
+
+    @Test
+    fun knockingGivesUpAfterTheAttemptCapAndRestartsTheCount() {
+        machine.begin(WakeIntent.MANUAL, resetRetries = true)
+        repeat(ConnectionStateMachine.MAX_KNOCK_ATTEMPTS) {
+            assertEquals(
+                DeepSleepAction.KNOCK,
+                machine.onDeepSleep(allowWake = true, quickWakeUp = false)
+            )
+            machine.onKnockDisconnected()
+        }
+        assertEquals(ConnectionStateMachine.MAX_KNOCK_ATTEMPTS, machine.knockAttempts)
+        assertEquals(
+            DeepSleepAction.GIVE_UP,
+            machine.onDeepSleep(allowWake = true, quickWakeUp = false)
+        )
+        assertTrue(machine.state is LinkState.Failed)
+        assertEquals(0, machine.knockAttempts)
+        assertFalse(machine.wakeInProgress)
+    }
+
+    @Test
+    fun quickWakeAfterKnocksResetsTheCount() {
+        machine.begin(WakeIntent.MANUAL, resetRetries = true)
+        machine.onDeepSleep(allowWake = true, quickWakeUp = false)
+        machine.onKnockDisconnected()
+        assertEquals(
+            DeepSleepAction.CONNECT,
+            machine.onDeepSleep(allowWake = true, quickWakeUp = true)
+        )
+        assertEquals(0, machine.knockAttempts)
+        assertFalse(machine.wakeInProgress)
+    }
+
+    @Test
+    fun findingTheCameraClearsTheKnockCount() {
+        machine.begin(WakeIntent.NONE, resetRetries = true)
+        machine.onDeepSleep(allowWake = true, quickWakeUp = false)
+        machine.onKnockDisconnected()
+        machine.onFound(wakeProbe = false)
+        assertEquals(0, machine.knockAttempts)
+        assertFalse(machine.wakeInProgress)
+    }
+
+    @Test
+    fun aDroppedKnockLinkIsIgnoredByTheGenericDisconnectPath() {
+        machine.begin(WakeIntent.NONE, resetRetries = true)
+        machine.onDeepSleep(allowWake = true, quickWakeUp = false)
+        assertEquals(DisconnectAction.IGNORE, machine.onDisconnected())
+        assertEquals(LinkState.Knocking(1), machine.state)
     }
 
     @Test
@@ -170,6 +244,7 @@ class ConnectionStateMachineTest {
     fun projectorMapsLifecycleStates() {
         assertEquals(LinkUiState.IDLE, ConnectionProjector.project(LinkState.Idle))
         assertEquals(LinkUiState.CONNECTING, ConnectionProjector.project(LinkState.Scanning(1)))
+        assertEquals(LinkUiState.CONNECTING, ConnectionProjector.project(LinkState.Knocking(1)))
         assertEquals(LinkUiState.CONNECTING, ConnectionProjector.project(LinkState.BatteryPaused))
         assertEquals(LinkUiState.CONNECTING, ConnectionProjector.project(LinkState.Backoff(0)))
         assertEquals(LinkUiState.SLEEPING, ConnectionProjector.project(LinkState.Sleeping))

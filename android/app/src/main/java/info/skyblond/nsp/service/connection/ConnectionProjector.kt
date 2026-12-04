@@ -8,6 +8,7 @@ object ConnectionProjector {
     fun project(state: LinkState): LinkUiState? = when (state) {
         LinkState.Idle -> LinkUiState.IDLE
         is LinkState.Scanning,
+        is LinkState.Knocking,
         is LinkState.Connecting,
         is LinkState.Backoff,
         LinkState.BatteryPaused -> LinkUiState.CONNECTING

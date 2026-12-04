@@ -137,6 +137,9 @@
     <string name="log_service_reconnect">Service restarted; reconnecting %1$s</string>
     <string name="log_reconnect_scan_battery_paused">Battery low; reconnect scanning paused until charging or back above the set level</string>
     <string name="log_camera_deep_sleep">Camera is sleeping; not connecting (enable \"Wake camera from sleep\" to send automatically)</string>
+    <string name="log_camera_wake_knock">Camera is deeply sleeping; briefly connecting to wake it (attempt %1$d/%2$d)...</string>
+    <string name="log_camera_quick_wake">Camera supports quick wake; connecting normally...</string>
+    <string name="log_camera_wake_failed">Camera did not wake after %1$d attempts; will retry later</string>
     <string name="log_manual_send_waking">Waking the camera for a manual send...</string>
     <string name="log_manual_send_wake_timeout">Waking the camera timed out; send failed</string>
     <string name="log_no_saved_camera_to_wake">Cannot wake the camera: no saved camera</string>

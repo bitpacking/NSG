@@ -87,6 +87,7 @@ class ConnectionController(
     private var reconnectScanRetryJob: Job? = null
     private var reconnectScanPausedLogged = false
     private var disconnectReconnectJob: Job? = null
+    private var knockTimeoutJob: Job? = null
     private var disconnectRequested = false
     private var adoptedDeviceId: Long? = null
     private var lastAdvertisedDevice: Long? = null
@@ -161,6 +162,9 @@ class ConnectionController(
     override fun beginPairingSelection(cameraName: String?) {
         disconnectReconnectJob?.cancel()
         disconnectReconnectJob = null
+        knockTimeoutJob?.cancel()
+        knockTimeoutJob = null
+        connection.onKnockDisconnected()
         disconnectRequested = false
         if (cameraName != null) _currentCameraName.value = cameraName
         intent = ConnectIntent.PairNew
@@ -281,6 +285,8 @@ class ConnectionController(
         scope.launch {
             disconnectReconnectJob?.cancel()
             disconnectReconnectJob = null
+            knockTimeoutJob?.cancel()
+            knockTimeoutJob = null
             disconnectRequested = false
             intent = ConnectIntent.Reconnect(camera, WakeIntent.MANUAL)
             updateSavedCamera(camera)
@@ -317,6 +323,8 @@ class ConnectionController(
             Log.d(TAG, "connectToSavedCamera: ${camera.name} [${camera.address}]")
             disconnectReconnectJob?.cancel()
             disconnectReconnectJob = null
+            knockTimeoutJob?.cancel()
+            knockTimeoutJob = null
             disconnectRequested = false
             _currentCameraName.value = camera.name
             updateSavedCamera(camera)
@@ -371,6 +379,8 @@ class ConnectionController(
     }
 
     override fun stopReconnectScan() {
+        knockTimeoutJob?.cancel()
+        knockTimeoutJob = null
         scanController.stop(reconnectScanCallback)
         reconnectScanCallback = null
     }
@@ -538,21 +548,76 @@ class ConnectionController(
                 // Deep-sleep gate. With wake-in-sleep off, a sleeping camera is left
                 // alone; it is only woken when the user asked for it or an automatic
                 // send is due with wake-in-sleep on. Otherwise keep scanning until it
-                // wakes on its own. A plain connection wakes the camera whether or not
-                // it supports quick-wake, so both fall through to the normal connect path.
+                // wakes on its own. A quick-wake camera is woken by a plain connection;
+                // the others need a brief knock connection and a rescan. Once a knock
+                // sequence started it runs to completion regardless of the throttle.
+                var knock = false
                 if (advertisement != null && advertisement.deepSleep) {
-                    val allowWake = isManualWake || autoWakeAllowed()
-                    if (connection.onDeepSleep(allowWake) == DeepSleepAction.STAY_SLEEPING) {
-                        if (host.currentState() !is ConnectionState.Sleeping) {
-                            host.log(context.getString(R.string.log_camera_deep_sleep))
-                            updateReconnectState()
+                    val allowWake = isManualWake || connection.wakeInProgress || autoWakeAllowed()
+                    when (connection.onDeepSleep(allowWake, advertisement.quickWakeUp)) {
+                        DeepSleepAction.STAY_SLEEPING -> {
+                            if (host.currentState() !is ConnectionState.Sleeping) {
+                                host.log(context.getString(R.string.log_camera_deep_sleep))
+                                updateReconnectState()
+                            }
+                            return
                         }
-                        return
+                        DeepSleepAction.GIVE_UP -> {
+                            scanController.stop(reconnectScanCallback)
+                            reconnectScanCallback = null
+                            reconnectScanTimeoutJob?.cancel()
+                            reconnectScanRetryJob?.cancel()
+                            // The camera ignored every knock; stop hammering it and
+                            // fall back to the normal wake-in-sleep policy.
+                            updateWake(WakeIntent.NONE)
+                            host.log(
+                                context.getString(
+                                    R.string.log_camera_wake_failed,
+                                    ConnectionStateMachine.MAX_KNOCK_ATTEMPTS
+                                )
+                            )
+                            host.updateState(
+                                ConnectionState.Error(
+                                    context.getString(
+                                        R.string.log_camera_wake_failed,
+                                        ConnectionStateMachine.MAX_KNOCK_ATTEMPTS
+                                    )
+                                )
+                            )
+                            reconnectScanRetryJob = scope.launch {
+                                delay(ScanPolicy.RETRY_DELAY_MS)
+                                if (!disconnectRequested &&
+                                    savedCamera?.address == camera.address &&
+                                    host.currentState() is ConnectionState.Error
+                                ) {
+                                    startReconnectScan(camera)
+                                }
+                            }
+                            return
+                        }
+                        DeepSleepAction.KNOCK -> {
+                            knock = true
+                            Log.d(TAG, "Knocking on deep-sleep camera (attempt ${connection.knockAttempts})")
+                            host.log(
+                                context.getString(
+                                    R.string.log_camera_wake_knock,
+                                    connection.knockAttempts,
+                                    ConnectionStateMachine.MAX_KNOCK_ATTEMPTS
+                                )
+                            )
+                        }
+                        DeepSleepAction.CONNECT -> {
+                            host.log(context.getString(R.string.log_camera_quick_wake))
+                        }
                     }
-                    if (!isManualWake) lastAutoWakeAttempt = System.currentTimeMillis()
+                    if (!isManualWake && connection.knockAttempts <= 1) {
+                        lastAutoWakeAttempt = System.currentTimeMillis()
+                    }
                 }
 
-                connection.onFound(wakeProbe = advertisement?.deepSleep == true)
+                if (!knock) {
+                    connection.onFound(wakeProbe = advertisement?.deepSleep == true)
+                }
                 reconnectScanTimeoutJob?.cancel()
                 reconnectScanRetryJob?.cancel()
                 Log.d(TAG, "Reconnect scan found current BLE address: ${result.device.address} (saved was ${camera.address})")
@@ -564,7 +629,11 @@ class ConnectionController(
                 host.refreshSavedCameras()
                 updateSavedCamera(updated)
                 currentDevice = result.device
-                connectCurrentDevice()
+                if (knock) {
+                    beginKnockConnection()
+                } else {
+                    connectCurrentDevice()
+                }
             }
 
             override fun onBatchScanResults(results: MutableList<ScanResult>?) {
@@ -663,6 +732,8 @@ class ConnectionController(
         updateWake(WakeIntent.NONE)
         disconnectReconnectJob?.cancel()
         disconnectReconnectJob = null
+        knockTimeoutJob?.cancel()
+        knockTimeoutJob = null
         autoExtractFlow.cancel()
         reconnectScanTimeoutJob?.cancel()
         reconnectScanRetryJob?.cancel()
@@ -735,6 +806,14 @@ class ConnectionController(
                         Log.d(TAG, "Disconnected while waiting for classic bond - keeping state")
                     } else if (hasManagedScan()) {
                         Log.d(TAG, "Disconnected while a managed scan is in flight - keeping state")
+                    } else if (connection.isKnocking) {
+                        // The wake link was dropped on purpose; rescan shortly so the
+                        // camera advertises its fresh address and new sleep state.
+                        Log.d(TAG, "Knock link closed; rescanning to complete the wake")
+                        transport.close()
+                        currentDevice = null
+                        connection.onKnockDisconnected()
+                        scheduleKnockRescan()
                     } else {
                         if (intent is ConnectIntent.Reconnect) {
                             connection.onDisconnected()
@@ -753,6 +832,10 @@ class ConnectionController(
                     Log.e(TAG, "onEvent: Error ${event.message}")
                     if (bonding.isAwaitingBond) {
                         Log.d(TAG, "Ignoring BLE error while waiting for classic bond: ${event.message}")
+                    } else if (connection.isKnocking) {
+                        // A knock link is expected to be dropped by the camera; the
+                        // disconnect path decides what happens next.
+                        Log.d(TAG, "Ignoring BLE error during a wake knock: ${event.message}")
                     } else {
                         val camera = savedCamera
                         val previous = host.currentState()
@@ -821,7 +904,7 @@ class ConnectionController(
     private fun gattStatusOf(message: String): Int? =
         Regex("status=(\\d+)").find(message)?.groupValues?.get(1)?.toIntOrNull()
 
-    private fun connectCurrentDevice() {
+    private fun connectCurrentDevice(knock: Boolean = false) {
         val device = currentDevice ?: run {
             Log.w(TAG, "connectCurrentDevice: no current device")
             return
@@ -830,9 +913,49 @@ class ConnectionController(
         scanController.stop(reconnectScanCallback)
         reconnectScanCallback = null
         handshake.resetStage1Attempts()
-        Log.d(TAG, "connectCurrentDevice: ${device.address} (${device.name ?: "no name"}) bondState=${device.bondState}")
+        if (!knock) {
+            knockTimeoutJob?.cancel()
+            knockTimeoutJob = null
+            // Any wake knock is obsolete once a real connection is opened; a late
+            // drop event must not be mistaken for a knock ending.
+            connection.onKnockDisconnected()
+        }
+        Log.d(TAG, "connectCurrentDevice: ${device.address} (${device.name ?: "no name"}) bondState=${device.bondState} knock=$knock")
         host.updateState(ConnectionState.Connecting)
-        transport.connect(device)
+        transport.connect(device, knock)
+    }
+
+    /**
+     * Opens the short wake link and arms a timeout: some cameras answer a knock with
+     * an error instead of a Disconnected event, and the loop must not stall then.
+     */
+    private fun beginKnockConnection() {
+        connectCurrentDevice(knock = true)
+        knockTimeoutJob?.cancel()
+        knockTimeoutJob = scope.launch {
+            delay(KNOCK_TIMEOUT_MS)
+            if (!connection.isKnocking || intent !is ConnectIntent.Reconnect) return@launch
+            Log.w(TAG, "Knock link did not close in time; rescanning")
+            transport.close()
+            currentDevice = null
+            connection.onKnockDisconnected()
+            scheduleKnockRescan()
+        }
+    }
+
+    /** Rescans a short moment after a knock so the camera can advertise its new state. */
+    private fun scheduleKnockRescan() {
+        knockTimeoutJob?.cancel()
+        knockTimeoutJob = null
+        val camera = savedCamera ?: return
+        disconnectReconnectJob?.cancel()
+        disconnectReconnectJob = scope.launch {
+            delay(KNOCK_RESCAN_DELAY_MS)
+            if (disconnectRequested) return@launch
+            if (intent !is ConnectIntent.Reconnect) return@launch
+            if (savedCamera?.address != camera.address) return@launch
+            startReconnectScan(camera)
+        }
     }
 
     private fun handleWriteDone(uuid: java.util.UUID, status: Int) {
@@ -951,5 +1074,7 @@ class ConnectionController(
 
     private companion object {
         const val RECONNECT_AFTER_DISCONNECT_DELAY_MS = 2_000L
+        const val KNOCK_TIMEOUT_MS = 2_000L
+        const val KNOCK_RESCAN_DELAY_MS = 1_000L
     }
 }

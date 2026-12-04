@@ -16,9 +16,9 @@ class BleTransport(
     val isConnected: Boolean get() = manager?.isConnected == true
 
     /** Replaces any previous link with a fresh connection to [device]. */
-    fun connect(device: BluetoothDevice) {
+    fun connect(device: BluetoothDevice, knock: Boolean = false) {
         close()
-        manager = CameraBleManager(context, listener).also { it.connect(device) }
+        manager = CameraBleManager(context, listener).also { it.connect(device, knock) }
     }
 
     fun prepare() {

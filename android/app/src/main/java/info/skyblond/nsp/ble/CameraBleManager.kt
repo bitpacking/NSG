@@ -29,13 +29,24 @@ class CameraBleManager(
     private var pairCharacteristic: BluetoothGattCharacteristic? = null
     private var not1Characteristic: BluetoothGattCharacteristic? = null
     private var subscriptionStep = 0
+    private var knock = false
 
     @Volatile
     var isConnected: Boolean = false
         private set
 
-    fun connect(device: BluetoothDevice) {
-        Log.d(TAG, "Connecting to ${device.address} (${device.name ?: "no name"})")
+    /**
+     * Opens the GATT link. In knock mode the link is only held for a moment and then
+     * dropped: a deeply sleeping camera treats the connection itself as the wake
+     * signal, so no service discovery or handshake must follow.
+     */
+    fun connect(device: BluetoothDevice, knock: Boolean = false) {
+        Log.d(
+            TAG,
+            if (knock) "Knocking on ${device.address}" else
+                "Connecting to ${device.address} (${device.name ?: "no name"})"
+        )
+        this.knock = knock
         gatt = device.connectGatt(context, false, this, BluetoothDevice.TRANSPORT_LE)
     }
 
@@ -106,6 +117,13 @@ class CameraBleManager(
         when (newState) {
             BluetoothProfile.STATE_CONNECTED -> {
                 isConnected = true
+                if (knock) {
+                    // Hold the link open just long enough for the camera to register
+                    // it, then drop it; the caller rescans afterwards.
+                    Thread.sleep(KNOCK_HOLD_MS)
+                    gatt.disconnect()
+                    return
+                }
                 listener.onEvent(BleEvent.Connected)
                 gatt.requestMtu(517)
             }
@@ -267,6 +285,8 @@ class CameraBleManager(
     }
 
     companion object {
+        private const val KNOCK_HOLD_MS = 50L
+
         val SERVICE_UUID = UUID.fromString("0000de00-3dd4-4255-8d62-6dc7b9bd5561")
         val PAIR_UUID = UUID.fromString("00002000-3dd4-4255-8d62-6dc7b9bd5561")
         val NOT1_UUID = UUID.fromString("00002008-3dd4-4255-8d62-6dc7b9bd5561")

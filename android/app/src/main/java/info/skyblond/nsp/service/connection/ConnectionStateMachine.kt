@@ -5,6 +5,7 @@ sealed interface LinkState {
     data object Idle : LinkState
     data class Scanning(val attempt: Int) : LinkState
     data object Sleeping : LinkState
+    data class Knocking(val attempt: Int) : LinkState
     data class Connecting(val wakeProbe: Boolean) : LinkState
     data class Discovering(val wakeProbe: Boolean) : LinkState
     data object Handshaking : LinkState
@@ -19,7 +20,7 @@ sealed interface LinkState {
 enum class ScanCycleAction { RESCAN_NOW, RESCAN_AFTER_DELAY }
 
 /** What to do after a deep-sleep advertisement. */
-enum class DeepSleepAction { STAY_SLEEPING, CONNECT }
+enum class DeepSleepAction { STAY_SLEEPING, KNOCK, CONNECT, GIVE_UP }
 
 /** How to handle a GATT failure during a reconnect. */
 enum class ErrorAction {
@@ -60,14 +61,23 @@ class ConnectionStateMachine(private val now: () -> Long = System::currentTimeMi
     var retriesUsed: Int = 0
         private set
 
+    /** Brief wake connections made since the current wake session started. */
+    var knockAttempts: Int = 0
+        private set
+
     val isManualWake: Boolean get() = wake == WakeIntent.MANUAL
     val isSleeping: Boolean get() = state is LinkState.Sleeping
+    val isKnocking: Boolean get() = state is LinkState.Knocking
+
+    /** True once a wake sequence has begun and has not yet finished. */
+    val wakeInProgress: Boolean get() = knockAttempts > 0
 
     /** Starts a reconnect: scans from attempt 0. */
     fun begin(wake: WakeIntent, resetRetries: Boolean) {
         this.wake = wake
         if (resetRetries) retriesUsed = 0
         scanningAttempt = 0
+        knockAttempts = 0
         state = LinkState.Scanning(scanningAttempt)
     }
 
@@ -103,18 +113,40 @@ class ConnectionStateMachine(private val now: () -> Long = System::currentTimeMi
         )
     }
 
-    fun onDeepSleep(allowWake: Boolean): DeepSleepAction {
+    /**
+     * A deeply sleeping camera was found. Cameras that advertise quick wake can be
+     * woken and kept awake by a plain connection; the others need a brief knock
+     * connection, which is repeated until the camera stops reporting deep sleep.
+     */
+    fun onDeepSleep(allowWake: Boolean, quickWakeUp: Boolean): DeepSleepAction {
         if (!allowWake) {
             state = LinkState.Sleeping
             return DeepSleepAction.STAY_SLEEPING
         }
-        state = LinkState.Connecting(wakeProbe = true)
-        return DeepSleepAction.CONNECT
+        if (quickWakeUp) {
+            knockAttempts = 0
+            state = LinkState.Connecting(wakeProbe = true)
+            return DeepSleepAction.CONNECT
+        }
+        if (knockAttempts >= MAX_KNOCK_ATTEMPTS) {
+            knockAttempts = 0
+            state = LinkState.Failed("wake failed")
+            return DeepSleepAction.GIVE_UP
+        }
+        knockAttempts++
+        state = LinkState.Knocking(knockAttempts)
+        return DeepSleepAction.KNOCK
+    }
+
+    /** The knock link was dropped; the next scan decides whether the camera woke. */
+    fun onKnockDisconnected() {
+        if (state is LinkState.Knocking) state = LinkState.Scanning(scanningAttempt)
     }
 
     fun onFound(wakeProbe: Boolean) {
         retriesUsed = 0
         scanningAttempt = 0
+        knockAttempts = 0
         state = LinkState.Connecting(wakeProbe)
     }
 
@@ -147,8 +179,8 @@ class ConnectionStateMachine(private val now: () -> Long = System::currentTimeMi
 
     fun onDisconnected(): DisconnectAction {
         return when (state) {
-            is LinkState.Scanning, LinkState.BatteryPaused, LinkState.Sleeping ->
-                DisconnectAction.IGNORE
+            is LinkState.Scanning, is LinkState.Knocking, LinkState.BatteryPaused,
+            LinkState.Sleeping -> DisconnectAction.IGNORE
             else -> {
                 state = LinkState.Backoff(now() + RECONNECT_BACKOFF_MS)
                 DisconnectAction.RECONNECT_AFTER_DELAY
@@ -199,9 +231,11 @@ class ConnectionStateMachine(private val now: () -> Long = System::currentTimeMi
         wake = WakeIntent.NONE
         scanningAttempt = 0
         retriesUsed = 0
+        knockAttempts = 0
     }
 
     companion object {
         const val RECONNECT_BACKOFF_MS = 2_000L
+        const val MAX_KNOCK_ATTEMPTS = 6
     }
 }
