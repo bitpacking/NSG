@@ -265,6 +265,13 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
         uiState.connectionState is ConnectionState.Pairing ||
         uiState.connectionState is ConnectionState.Bonding
     val pairingButtonsEnabled = !connected && !connectionInProgress
+    // A manual send wakes and reconnects a disconnected camera, so scanning states
+    // must not block it. Only an in-flight write or the link/handshake setup does.
+    val sendEnabled = uiState.connectionState !is ConnectionState.Busy &&
+        uiState.connectionState !is ConnectionState.Connecting &&
+        uiState.connectionState !is ConnectionState.Discovering &&
+        uiState.connectionState !is ConnectionState.Pairing &&
+        uiState.connectionState !is ConnectionState.Bonding
 
     // BackHandler: the system back key returns from a sub-page to the main screen
     BackHandler(enabled = showAdvancedSettingsPage || showLogsPage) {
@@ -354,9 +361,7 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
     val sendCard: @Composable (Modifier) -> Unit = { modifier ->
         SendCard(
             gps = uiState.gpsState,
-            // Manual send is always available unless a send is already in flight or the
-            // connection is mid-handshake; it wakes and reconnects as needed.
-            sendEnabled = uiState.connectionState !is ConnectionState.Busy && !connectionInProgress,
+            sendEnabled = sendEnabled,
             onSend = { viewModel.onSendClicked() },
             modifier = modifier
         )
