@@ -3,6 +3,7 @@ package info.skyblond.nsp.service
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Service
+import android.bluetooth.BluetoothGatt
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,6 +22,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import info.skyblond.nsp.ble.GeoPayloadGenerator
+import info.skyblond.nsp.ble.TimePayloadGenerator
 import info.skyblond.nsp.data.DiscoveredCamera
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.R
@@ -30,6 +32,8 @@ import info.skyblond.nsp.service.send.SendFailure
 import info.skyblond.nsp.service.send.SendReason
 import info.skyblond.nsp.service.tile.SendNowTileState
 import info.skyblond.nsp.ui.formatTime
+import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import kotlin.coroutines.resume
@@ -70,6 +74,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     private var keepAliveJob: Job? = null
     private var geoTimeoutJob: Job? = null
     private var sendJob: Job? = null
+    private var timeSyncJob: Job? = null
     private var sendChime: Ringtone? = null
     private var wakeSendTimeoutJob: Job? = null
     private var tileSendTimeoutJob: Job? = null
@@ -386,6 +391,21 @@ class CameraConnectionService : Service(), ConnectionController.Host {
             } else {
                 // A write is already in flight; nothing can be queued right now.
                 clearTileSend()
+            }
+        }
+    }
+
+    /** Writes the phone's current local time and timezone to the camera. */
+    fun syncTime() {
+        if (state.value != ConnectionState.Ready) return
+        if (timeSyncJob?.isActive == true) return
+        timeSyncJob = serviceScope.launch {
+            logEvent(getString(R.string.log_time_sync_started))
+            val payload = TimePayloadGenerator.build(Instant.now(), ZoneId.systemDefault())
+            when (val status = connectionController.writeTime(payload)) {
+                null -> logEvent(getString(R.string.log_time_sync_failed))
+                BluetoothGatt.GATT_SUCCESS -> logEvent(getString(R.string.log_time_sync_success))
+                else -> logEvent(getString(R.string.log_time_sync_rejected, status))
             }
         }
     }

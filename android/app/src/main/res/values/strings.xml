@@ -51,6 +51,7 @@
     <!-- Main screen -->
     <string name="btn_pair_new_camera">Pair New Camera</string>
     <string name="btn_connect_saved">Connect Saved</string>
+    <string name="menu_calibrate_camera_clock">Calibrate camera clock</string>
     <string name="btn_send_gps_now">Send GNSS Coordinates Now</string>
     <string name="gps_locating">Locating...</string>
     <string name="gps_no_fix">No location yet</string>
@@ -142,6 +143,10 @@
     <string name="log_auto_send_failed_link_lost">Auto-send skipped: camera not ready</string>
     <string name="log_user_disconnect">Disconnected</string>
     <string name="log_geo_write_rejected">Camera rejected the GNSS write (status=%1$d)</string>
+    <string name="log_time_sync_started">Calibrating camera clock...</string>
+    <string name="log_time_sync_success">Camera clock calibrated</string>
+    <string name="log_time_sync_rejected">Camera rejected the clock calibration (status=%1$d)</string>
+    <string name="log_time_sync_failed">Camera clock calibration failed</string>
     <string name="log_gps_write_timeout">GNSS write timed out</string>
     <string name="log_gps_write_not_queued">GNSS write was not accepted</string>
     <string name="log_no_location_source">No location source available</string>

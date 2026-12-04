@@ -136,6 +136,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         service?.sendGeoOnce()
     }
 
+    fun onSyncTimeClicked() {
+        service?.syncTime()
+    }
+
     fun onRefreshLocationClicked() {
         service?.refreshLocationOnce()
     }

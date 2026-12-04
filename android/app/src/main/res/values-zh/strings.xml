@@ -49,6 +49,7 @@
     <!-- Main screen -->
     <string name="btn_pair_new_camera">配对新相机</string>
     <string name="btn_connect_saved">连接已保存相机</string>
+    <string name="menu_calibrate_camera_clock">相机时间校准</string>
     <string name="btn_send_gps_now">立即发送GNSS坐标</string>
     <string name="gps_locating">正在定位...</string>
     <string name="gps_no_fix">尚未获取位置</string>
@@ -139,6 +140,10 @@
     <string name="log_auto_send_failed_link_lost">自动发送跳过：相机未就绪</string>
     <string name="log_user_disconnect">已断开连接</string>
     <string name="log_geo_write_rejected">相机拒绝了 GNSS 写入 (status=%1$d)</string>
+    <string name="log_time_sync_started">正在校准相机时间...</string>
+    <string name="log_time_sync_success">相机时间校准完成</string>
+    <string name="log_time_sync_rejected">相机拒绝了时间校准 (status=%1$d)</string>
+    <string name="log_time_sync_failed">相机时间校准失败</string>
     <string name="log_gps_write_timeout">GNSS 写入超时</string>
     <string name="log_gps_write_not_queued">GNSS 写入未被接受</string>
     <string name="log_no_location_source">没有可用的定位源</string>

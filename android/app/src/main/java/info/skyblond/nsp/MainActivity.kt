@@ -309,6 +309,7 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
         uiState.connectionState !is ConnectionState.Discovering &&
         uiState.connectionState !is ConnectionState.Pairing &&
         uiState.connectionState !is ConnectionState.Bonding
+    val timeSyncEnabled = uiState.connectionState is ConnectionState.Ready
 
     // BackHandler: the system back key returns from a sub-page to the main screen
     BackHandler(enabled = showAdvancedSettingsPage || showLogsPage) {
@@ -370,8 +371,10 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
             connected = connected,
             connectionInProgress = connectionInProgress,
             pairingButtonsEnabled = pairingButtonsEnabled,
+            timeSyncEnabled = timeSyncEnabled,
             onPairClicked = { viewModel.onPairClicked() },
             onConnectClicked = { viewModel.onConnectClicked() },
+            onSyncTimeClicked = { viewModel.onSyncTimeClicked() },
             onDisconnectClicked = { viewModel.onDisconnectClicked() },
             onBatteryClick = onBatteryClick,
             onOpenLogs = { showLogsPage = true },
@@ -838,8 +841,10 @@ private fun TitleRow(
     connected: Boolean,
     connectionInProgress: Boolean,
     pairingButtonsEnabled: Boolean,
+    timeSyncEnabled: Boolean,
     onPairClicked: () -> Unit,
     onConnectClicked: () -> Unit,
+    onSyncTimeClicked: () -> Unit,
     onDisconnectClicked: () -> Unit,
     onBatteryClick: () -> Unit,
     onOpenLogs: () -> Unit,
@@ -878,6 +883,14 @@ private fun TitleRow(
                     onClick = {
                         menuOpen = false
                         onConnectClicked()
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.menu_calibrate_camera_clock)) },
+                    enabled = timeSyncEnabled,
+                    onClick = {
+                        menuOpen = false
+                        onSyncTimeClicked()
                     }
                 )
                 DropdownMenuItem(
