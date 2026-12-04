@@ -128,15 +128,18 @@
 
     <!-- Service logs -->
     <string name="log_not_ready_cannot_send_gps">Not ready - cannot send GNSS</string>
-    <string name="log_gps_sent_manually">GNSS sent manually</string>
+    <string name="log_gps_sent_manual_coords">GNSS sent manually (%1$.5f, %2$.5f)</string>
+    <string name="log_gps_sent_auto_coords">GNSS sent automatically (%1$.5f, %2$.5f)</string>
     <string name="log_gps_send_failed_no_fix">No fix; GNSS not sent</string>
     <string name="log_removed_startup_default">Removed %1$s as the startup default</string>
     <string name="log_set_startup_default">Set %1$s as the startup default</string>
     <string name="log_deleted_camera">Deleted %1$s</string>
-    <string name="log_gps_sent_coords">GNSS sent (%1$.5f, %2$.5f)</string>
+    <string name="log_auto_send_failed_no_fix">Auto-send skipped: no fix</string>
+    <string name="log_auto_send_failed_link_lost">Auto-send skipped: camera not ready</string>
+    <string name="log_user_disconnect">Disconnected</string>
+    <string name="log_geo_write_rejected">Camera rejected the GNSS write (status=%1$d)</string>
     <string name="log_gps_write_timeout">GNSS write timed out</string>
     <string name="log_gps_write_not_queued">GNSS write was not accepted</string>
-    <string name="log_gps_write_success">GNSS sent</string>
     <string name="log_no_location_source">No location source available</string>
     <string name="log_missing_location_permission">Missing location permission; cannot get GNSS</string>
     <string name="log_multiple_cameras_no_default">Multiple cameras saved with no startup default; skipping auto-connect</string>
@@ -153,6 +156,7 @@
     <!-- Pairing session logs -->
     <string name="log_scan_failed">Scan failed: %1$d</string>
     <string name="log_scan_timeout">Scan timed out</string>
+    <string name="log_pairing_scan_started">Scanning for cameras to pair...</string>
     <string name="log_reconnect_scan_retry">Camera not found; rescanning in %1$d s (attempt %2$d)...</string>
     <string name="log_manual_wake_scan_retry">Camera not found yet; still scanning (attempt %1$d)...</string>
     <string name="log_bluetooth_scanner_unavailable">Bluetooth scanner unavailable</string>
@@ -216,6 +220,7 @@
     <string name="log_pairing_rejected_checklist">Check: 1) the camera is on and not connected elsewhere; 2) if you just used SnapBridge, enter its full 16-hex ID (device+nonce) as the fixed device ID</string>
     <string name="log_pairing_timeout">Pairing timed out. Make sure the camera is in pairing mode and retry, or pair manually in System Settings -> Bluetooth</string>
     <string name="log_camera_ready">Camera ready</string>
+    <string name="log_camera_saved">Camera saved: %1$s</string>
     <string name="log_stale_pairing_removing">Stale pairing detected; removing and re-pairing...</string>
     <string name="log_stale_pairing_remove_timeout">Failed to remove the stale pairing in time; delete the camera\'s pairing in System Settings -> Bluetooth and retry</string>
     <string name="log_stale_pairing_remove_failed">Could not remove the stale pairing; delete it manually in System Settings -> Bluetooth</string>
@@ -224,6 +229,11 @@
     <string name="log_pairing_request_not_confirmed">Pairing request not confirmed: if no dialog appeared, pair manually in System Settings -> Bluetooth</string>
     <string name="log_repeated_pairing_failures">Repeated pairing failures; stopped. Pair manually in System Settings -> Bluetooth or make sure the camera is on</string>
     <string name="error_classic_pairing_failed">Classic pairing failed</string>
+    <string name="error_bonding_timeout">Classic Bluetooth pairing timed out</string>
+    <string name="error_pairing_rejected">Pairing rejected by camera (status=%1$d)</string>
+    <string name="error_salt_mismatch">Salt verification failed</string>
+    <string name="error_scan_start_failed">Scan start failed: %1$s</string>
+    <string name="error_ble_generic">Bluetooth error: %1$s</string>
     <string name="log_pairing_request_failed_retry">Pairing request failed; retrying discovery...</string>
     <string name="log_searching_camera_bt">Searching for the camera over Bluetooth...</string>
     <string name="log_found_paired_camera_switch">Found a paired camera (device ID=0x%1$08X); select to switch directly</string>

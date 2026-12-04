@@ -38,6 +38,7 @@ class NikonHandshake(
         fun currentSavedCamera(): PairedCamera?
         fun currentAdoptedDeviceId(): Long?
         fun currentControllerName(): String
+        fun isNewPairing(): Boolean
         fun isAutoExtracting(): Boolean
         fun currentReconnectRetryCount(): Int
 
@@ -125,10 +126,12 @@ class NikonHandshake(
             )
             host.writePair(it.encode())
         }
-        if (override != null) {
-            host.log(context.getString(R.string.log_stage1_sent_fixed_id, override))
-        } else {
-            host.log(context.getString(R.string.log_stage1_sent))
+        if (host.isNewPairing()) {
+            if (override != null) {
+                host.log(context.getString(R.string.log_stage1_sent_fixed_id, override))
+            } else {
+                host.log(context.getString(R.string.log_stage1_sent))
+            }
         }
     }
 
@@ -153,7 +156,7 @@ class NikonHandshake(
                 if (stage3 == null) {
                     Log.e(TAG, "Salt verification failed - handshake aborted")
                     host.log(context.getString(R.string.log_salt_verification_failed))
-                    host.updateState(ConnectionState.Error("Blowfish salt mismatch"))
+                    host.updateState(ConnectionState.Error(context.getString(R.string.error_salt_mismatch)))
                     return
                 }
                 Log.d(
@@ -163,7 +166,7 @@ class NikonHandshake(
                 )
                 host.writePair(stage3.encode())
                 step = 2
-                host.log(context.getString(R.string.log_stage3_sent))
+                if (host.isNewPairing()) host.log(context.getString(R.string.log_stage3_sent))
             }
 
             2 -> {
@@ -192,10 +195,7 @@ class NikonHandshake(
     fun onNot1Notification(data: ByteArray) {
         Log.d(TAG, "onNot1Notification: step=$step data=${data.toHex()}")
         val isSuccess = data.size >= 2 && data[0] == 0x01.toByte() && data[1] == 0x00.toByte()
-        if (!isSuccess) {
-            host.log("NOT1: ${data.joinToString(" ") { "%02x".format(it) }}")
-            return
-        }
+        if (!isSuccess) return
         Log.d(TAG, "Received success notification 01 00 on NOT1")
         when (step) {
             3 -> {
@@ -231,7 +231,7 @@ class NikonHandshake(
         nameBytes.copyInto(padded, 0, 0, minOf(nameBytes.size, padded.size))
         Log.d(TAG, "writeControllerId: $name -> ${padded.toHex()}")
         host.writeId(padded)
-        host.log(context.getString(R.string.log_writing_controller_name, name))
+        if (host.isNewPairing()) host.log(context.getString(R.string.log_writing_controller_name, name))
 
         // Some cameras do not acknowledge the ID write; proceed after a short
         // timeout so the connection does not hang.
@@ -328,6 +328,6 @@ class NikonHandshake(
             Log.d(TAG, "Stage-1 identity rejected; the host started identity recovery")
             return
         }
-        host.updateState(ConnectionState.Error("Pairing rejected by camera (status=$status)"))
+        host.updateState(ConnectionState.Error(context.getString(R.string.error_pairing_rejected, status)))
     }
 }

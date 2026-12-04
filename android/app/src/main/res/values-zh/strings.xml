@@ -125,15 +125,18 @@
 
     <!-- Service logs -->
     <string name="log_not_ready_cannot_send_gps">未就绪 - 无法发送 GNSS</string>
-    <string name="log_gps_sent_manually">已手动发送 GNSS</string>
+    <string name="log_gps_sent_manual_coords">已手动发送 GNSS (%1$.5f, %2$.5f)</string>
+    <string name="log_gps_sent_auto_coords">已自动发送 GNSS (%1$.5f, %2$.5f)</string>
     <string name="log_gps_send_failed_no_fix">暂无定位，未发送 GNSS</string>
     <string name="log_removed_startup_default">已取消 %1$s 的启动默认连接</string>
     <string name="log_set_startup_default">已将 %1$s 设为启动时默认连接</string>
     <string name="log_deleted_camera">已删除 %1$s</string>
-    <string name="log_gps_sent_coords">已发送 GNSS (%1$.5f, %2$.5f)</string>
+    <string name="log_auto_send_failed_no_fix">自动发送跳过：暂无定位</string>
+    <string name="log_auto_send_failed_link_lost">自动发送跳过：相机未就绪</string>
+    <string name="log_user_disconnect">已断开连接</string>
+    <string name="log_geo_write_rejected">相机拒绝了 GNSS 写入 (status=%1$d)</string>
     <string name="log_gps_write_timeout">GNSS 写入超时</string>
     <string name="log_gps_write_not_queued">GNSS 写入未被接受</string>
-    <string name="log_gps_write_success">GNSS 发送成功</string>
     <string name="log_no_location_source">没有可用的定位源</string>
     <string name="log_missing_location_permission">缺少定位权限，无法获取 GNSS</string>
     <string name="log_multiple_cameras_no_default">已保存多台相机且未设置启动默认连接，跳过自动连接</string>
@@ -150,6 +153,7 @@
     <!-- Pairing session logs -->
     <string name="log_scan_failed">扫描失败: %1$d</string>
     <string name="log_scan_timeout">扫描超时</string>
+    <string name="log_pairing_scan_started">正在扫描可配对的相机...</string>
     <string name="log_reconnect_scan_retry">未找到相机，%1$d 秒后重扫（第 %2$d 次）...</string>
     <string name="log_manual_wake_scan_retry">尚未发现相机，继续扫描（第 %1$d 次）...</string>
     <string name="log_bluetooth_scanner_unavailable">蓝牙扫描器不可用</string>
@@ -213,6 +217,7 @@
     <string name="log_pairing_rejected_checklist">请检查：1) 相机已开机且未连接其他设备；2) 若刚用过 SnapBridge，请在固定设备标识中填入 SnapBridge 的完整16位标识（设备ID+nonce）</string>
     <string name="log_pairing_timeout">配对超时：未完成蓝牙配对。请确认相机处于配对模式后重试，或在系统 设置->蓝牙 中手动点击相机完成配对</string>
     <string name="log_camera_ready">相机就绪</string>
+    <string name="log_camera_saved">已保存相机: %1$s</string>
     <string name="log_stale_pairing_removing">检测到旧配对记录，正在移除并重新配对...</string>
     <string name="log_stale_pairing_remove_timeout">移除旧配对超时，请到系统 设置->蓝牙 删除相机配对记录后重试</string>
     <string name="log_stale_pairing_remove_failed">移除旧配对失败，请到系统 设置->蓝牙 手动删除相机配对记录</string>
@@ -221,6 +226,11 @@
     <string name="log_pairing_request_not_confirmed">配对请求未确认：若手机无配对弹窗，请到系统 设置->蓝牙 手动点击相机完成配对</string>
     <string name="log_repeated_pairing_failures">多次配对失败，已停止。请到系统 设置->蓝牙 手动配对，或确认相机已开机</string>
     <string name="error_classic_pairing_failed">经典蓝牙配对失败</string>
+    <string name="error_bonding_timeout">经典蓝牙配对超时</string>
+    <string name="error_pairing_rejected">相机拒绝了配对 (status=%1$d)</string>
+    <string name="error_salt_mismatch">盐校验失败</string>
+    <string name="error_scan_start_failed">扫描启动失败: %1$s</string>
+    <string name="error_ble_generic">蓝牙错误: %1$s</string>
     <string name="log_pairing_request_failed_retry">配对请求失败，重试发现...</string>
     <string name="log_searching_camera_bt">正在通过蓝牙搜索相机...</string>
     <string name="log_found_paired_camera_switch">发现已配对相机（设备ID=0x%1$08X），选择后可直接切换连接</string>

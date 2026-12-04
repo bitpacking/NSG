@@ -39,7 +39,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,6 +75,9 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     private var tileSendTimeoutJob: Job? = null
     private var tileSendPending = false
 
+    /** Coordinates of the queued write, logged once the camera acknowledges it. */
+    private var pendingSendCoords: Pair<Double, Double>? = null
+
     private val locationMutex = Mutex()
 
     private lateinit var sendCoordinator: SendCoordinator
@@ -86,8 +88,8 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Idle)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
 
-    private val _events = MutableSharedFlow<LogEntry>(extraBufferCapacity = 10)
-    val events: MutableSharedFlow<LogEntry> = _events
+    private val _events = MutableStateFlow<List<LogEntry>>(emptyList())
+    val events: StateFlow<List<LogEntry>> = _events.asStateFlow()
 
     private val _gpsState = MutableStateFlow(GpsState())
     val gpsState: StateFlow<GpsState> = _gpsState.asStateFlow()
@@ -208,9 +210,6 @@ class CameraConnectionService : Service(), ConnectionController.Host {
             val location = fetchLocation(LOCATION_TIMEOUT_MS)
             if (location != null && state.value == ConnectionState.Ready) {
                 val sent = sendGeo(location, reason)
-                if (sent && reason == SendReason.MANUAL) {
-                    logEvent(getString(R.string.log_gps_sent_manually))
-                }
                 // A queued write reads the battery on its acknowledgement; only a
                 // refused one leaves the link idle right now.
                 if (!sent) {
@@ -223,8 +222,18 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                 } else {
                     sendCoordinator.onLinkLostBeforeWrite()
                 }
-                // Only a manual send is surfaced; an auto or catch-up miss is silent.
-                if (failed != null) reportSendFailure()
+                // A manual miss has its own failure path; an automatic one only gets
+                // a log line so the user can see why nothing was sent.
+                if (failed != null) {
+                    reportSendFailure()
+                } else {
+                    logEvent(
+                        getString(
+                            if (location == null) R.string.log_auto_send_failed_no_fix
+                            else R.string.log_auto_send_failed_link_lost
+                        )
+                    )
+                }
                 connectionController.readBattery()
             }
         }
@@ -232,6 +241,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
 
     override fun onSessionDisconnected() {
         stopKeepAlive()
+        pendingSendCoords = null
         sendCoordinator.onDisconnected()
         // A linked manual send cannot complete once the link drops; a pending wake
         // survives the disconnect and keeps its tile highlight.
@@ -243,6 +253,17 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     override fun onGeoWriteSuccess() {
         clearTileSend()
         val reason = sendCoordinator.onWriteSucceeded()
+        pendingSendCoords?.let { (lat, lon) ->
+            logEvent(
+                getString(
+                    if (reason == SendReason.MANUAL) R.string.log_gps_sent_manual_coords
+                    else R.string.log_gps_sent_auto_coords,
+                    lat,
+                    lon
+                )
+            )
+        }
+        pendingSendCoords = null
         // The wake-then-send flow is complete; stop the wake timeout and clear the
         // session's manual-wake intent.
         wakeSendTimeoutJob?.cancel()
@@ -285,6 +306,8 @@ class CameraConnectionService : Service(), ConnectionController.Host {
 
     fun disconnect() {
         clearTileSend()
+        pendingSendCoords = null
+        logEvent(getString(R.string.log_user_disconnect))
         serviceScope.launch {
             connectionController.disconnect()
             geoTimeoutJob?.cancel()
@@ -319,9 +342,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                     return@launch
                 }
                 if (location != null) {
-                    if (sendGeo(location, SendReason.MANUAL)) {
-                        logEvent(getString(R.string.log_gps_sent_manually))
-                    } else {
+                    if (!sendGeo(location, SendReason.MANUAL)) {
                         clearTileSend()
                     }
                 } else {
@@ -516,13 +537,14 @@ class CameraConnectionService : Service(), ConnectionController.Host {
             timestamp = ZonedDateTime.now(ZoneOffset.UTC)
         )
         if (!writeGeoPayload(payload)) return false
-        logEvent(getString(R.string.log_gps_sent_coords, location.latitude, location.longitude))
+        pendingSendCoords = location.latitude to location.longitude
         return true
     }
 
     /** Flags the last send as failed; callers log the reason at the point they know it. */
     private fun markSendFailed() {
         clearTileSend()
+        pendingSendCoords = null
         _gpsState.update { it.copy(lastSendFailed = true) }
         refreshNotification()
     }
@@ -570,6 +592,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
             delay(WRITE_TIMEOUT_MS)
             if (state.value is ConnectionState.Busy) {
                 clearTileSend()
+                pendingSendCoords = null
                 sendCoordinator.onWriteFailed(SendFailure.WRITE_TIMEOUT)
                 logEvent(getString(R.string.log_gps_write_timeout))
                 // A silent write usually means the link is half-dead; let the session
@@ -725,7 +748,8 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     }
 
     private fun logEvent(message: String) {
-        _events.tryEmit(LogEntry(System.currentTimeMillis(), message))
+        val entry = LogEntry(System.currentTimeMillis(), message)
+        _events.update { (listOf(entry) + it).take(EVENT_LOG_LIMIT) }
     }
 
     /** Play the chosen sound on a confirmed write; skipped in silent/vibrate mode. */
@@ -773,5 +797,8 @@ class CameraConnectionService : Service(), ConnectionController.Host {
 
         /** Backstop for the tile highlight; the wake budget is already 60s plus the fix and write. */
         private const val TILE_SEND_TIMEOUT_MS = SendCoordinator.MANUAL_WAKE_SEND_TIMEOUT_MS + 15_000L
+
+        /** Number of log entries kept in memory; the log survives UI unbinding. */
+        private const val EVENT_LOG_LIMIT = 200
     }
 }

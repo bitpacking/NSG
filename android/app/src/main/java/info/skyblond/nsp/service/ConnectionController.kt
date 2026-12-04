@@ -97,6 +97,7 @@ class ConnectionController(
     private var lastAdvertisedDevice: Long? = null
     private var lastAutoWakeAttempt = 0L
     private var batteryReadRequested = false
+    private var cameraInfoLogged = false
     private var linkReady = false
     private var identityRecoveryAttempted = false
 
@@ -291,8 +292,12 @@ class ConnectionController(
         if (!transport.isConnected) return
         batteryReadRequested = true
         transport.readBattery()
-        // Diagnostic only: read the camera name/serial/firmware/model once per link.
-        transport.readCameraInfo()
+        // Diagnostic only: read the camera name/serial/firmware/model once per service,
+        // so a reconnect does not repeat the same identity lines.
+        if (!cameraInfoLogged) {
+            cameraInfoLogged = true
+            transport.readCameraInfo()
+        }
     }
 
     /** Diagnostic read result: prints the known camera identity fields. */
@@ -652,12 +657,6 @@ class ConnectionController(
                             // The camera ignored every knock; stop hammering it and
                             // fall back to the normal wake-in-sleep policy.
                             updateWake(WakeIntent.NONE)
-                            host.log(
-                                context.getString(
-                                    R.string.log_camera_wake_failed,
-                                    ConnectionStateMachine.MAX_KNOCK_ATTEMPTS
-                                )
-                            )
                             host.updateState(
                                 ConnectionState.Error(
                                     context.getString(
@@ -797,7 +796,7 @@ class ConnectionController(
                 }
             }
         } catch (e: SecurityException) {
-            host.updateState(ConnectionState.Error("Missing permission: ${e.message}"))
+            host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
         } catch (e: Exception) {
             Log.w(TAG, "Reconnect scan start failed: ${e.message}", e)
             currentDevice = remoteDevice(camera.address)
@@ -868,7 +867,7 @@ class ConnectionController(
 
                 is BleEvent.MtuChanged -> {
                     Log.d(TAG, "onEvent: MtuChanged mtu=${event.mtu}")
-                    host.log(context.getString(R.string.log_mtu_set, event.mtu))
+                    if (isNewPairing()) host.log(context.getString(R.string.log_mtu_set, event.mtu))
                 }
                 is BleEvent.BatteryLevel -> {
                     Log.d(TAG, "onEvent: BatteryLevel ${event.percent}%")
@@ -970,19 +969,25 @@ class ConnectionController(
                             action == ErrorAction.RETRY_NOW && canRetry -> {
                                 // A user-initiated wake must not wait out the normal
                                 // disconnect delay; spend its window connecting.
-                                host.updateState(ConnectionState.Error(event.message))
+                                host.updateState(
+                                    ConnectionState.Error(context.getString(R.string.error_ble_generic, event.message))
+                                )
                                 host.log(context.getString(R.string.log_connection_dropped_waking))
                                 if (reconnectScanCallback == null) startReconnectScan(camera!!)
                             }
                             action == ErrorAction.RETRY_AFTER_DELAY && canRetry -> {
                                 // The camera drops the first link while waking from deep
                                 // sleep or while going back to sleep; keep retrying.
-                                host.updateState(ConnectionState.Error(event.message))
+                                host.updateState(
+                                    ConnectionState.Error(context.getString(R.string.error_ble_generic, event.message))
+                                )
                                 host.log(context.getString(R.string.log_connection_dropped_waking))
                                 scheduleReconnectAfterDisconnect(camera!!)
                             }
                             else -> {
-                                host.updateState(ConnectionState.Error(event.message))
+                                host.updateState(
+                                    ConnectionState.Error(context.getString(R.string.error_ble_generic, event.message))
+                                )
                                 host.log(context.getString(R.string.log_bluetooth_error, event.message))
                                 if (event.message.contains("Connection state change")) {
                                     host.log(context.getString(R.string.log_cannot_connect_hint))
@@ -1063,7 +1068,7 @@ class ConnectionController(
         }
         if (status != android.bluetooth.BluetoothGatt.GATT_SUCCESS) {
             Log.e(TAG, "Write failed on $uuid: status=$status")
-            host.log(context.getString(R.string.log_write_failed, status))
+            host.log(context.getString(R.string.log_geo_write_rejected, status))
             // A rejected GEO write on an established session means the link cannot
             // be trusted; recover now instead of waiting for the write timeout.
             val camera = savedCamera
@@ -1079,7 +1084,6 @@ class ConnectionController(
         if (host.currentState() is ConnectionState.Busy) {
             connection.onWriteFinished()
             host.updateState(ConnectionState.Ready)
-            host.log(context.getString(R.string.log_gps_write_success))
             host.onGeoWriteSuccess()
         }
     }
@@ -1125,6 +1129,9 @@ class ConnectionController(
             settings.saveCamera(camera)
             host.refreshSavedCameras()
             Log.d(TAG, "Saved paired camera: ${camera.name} [${camera.address}]")
+            if (isNewPairing()) {
+                host.log(context.getString(R.string.log_camera_saved, camera.name))
+            }
         }
         identityRecoveryAttempted = false
         // The wake (if any) has served its purpose; later drops follow the wake-in-sleep setting.
@@ -1157,11 +1164,13 @@ class ConnectionController(
             controllerName = controllerName
         )
         // Preserve an in-flight manual wake; a new pairing has no wake to carry over.
+        val wasNewPairing = intent is ConnectIntent.PairNew
         val wake = (intent as? ConnectIntent.Reconnect)?.wake ?: WakeIntent.NONE
         intent = ConnectIntent.Reconnect(newCamera, wake)
         updateSavedCamera(newCamera)
         settings.saveCamera(newCamera)
         host.refreshSavedCameras()
+        if (wasNewPairing) host.log(context.getString(R.string.log_camera_saved, newCamera.name))
         connectCurrentDevice()
         bonding.markClassicBondComplete()
     }

@@ -111,12 +111,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .launchIn(viewModelScope)
             .also { serviceJobs.add(it) }
         svc.events
-            .onEach { entry ->
-                _uiState.update { state ->
-                    val events = (listOf(entry) + state.lastEvents).take(100)
-                    state.copy(lastEvents = events)
-                }
-            }
+            .onEach { entries -> _uiState.update { it.copy(lastEvents = entries) } }
             .launchIn(viewModelScope)
             .also { serviceJobs.add(it) }
     }

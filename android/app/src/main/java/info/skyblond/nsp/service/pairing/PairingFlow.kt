@@ -88,7 +88,7 @@ class PairingFlow(
         override fun onScanFailed(errorCode: Int) {
             Log.w(TAG, "Scan failed: errorCode=$errorCode")
             host.log(context.getString(R.string.log_scan_failed, errorCode))
-            host.updateState(ConnectionState.Error("Scan failed: $errorCode"))
+            host.updateState(ConnectionState.Error(context.getString(R.string.log_scan_failed, errorCode)))
         }
     }
 
@@ -102,9 +102,12 @@ class PairingFlow(
             host.updateState(ConnectionState.Scanning)
             if (!scanController.isAvailable) {
                 host.log(context.getString(R.string.log_bluetooth_scanner_unavailable))
-                host.updateState(ConnectionState.Error("Bluetooth scanner unavailable"))
+                host.updateState(
+                    ConnectionState.Error(context.getString(R.string.log_bluetooth_scanner_unavailable))
+                )
                 return@launch
             }
+            host.log(context.getString(R.string.log_pairing_scan_started))
             try {
                 Log.d(TAG, "Starting BLE scan with Nikon service filter")
                 val filter = ScanFilter.Builder()
@@ -123,9 +126,11 @@ class PairingFlow(
                     }
                 }
             } catch (e: SecurityException) {
-                host.updateState(ConnectionState.Error("Missing permission: ${e.message}"))
+                host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
             } catch (e: Exception) {
-                host.updateState(ConnectionState.Error("Scan start failed: ${e.message}"))
+                host.updateState(
+                    ConnectionState.Error(context.getString(R.string.error_scan_start_failed, e.message ?: ""))
+                )
             }
         }
     }

@@ -189,7 +189,7 @@ class ClassicBonding(
                 host.log(context.getString(R.string.log_pairing_timeout))
                 isAwaitingBond = false
                 stopClassicDiscovery()
-                host.updateState(ConnectionState.Error("Classic bonding timed out"))
+                host.updateState(ConnectionState.Error(context.getString(R.string.error_bonding_timeout)))
             }
         }
         // Give the camera a moment to switch to classic mode after the BLE handshake
