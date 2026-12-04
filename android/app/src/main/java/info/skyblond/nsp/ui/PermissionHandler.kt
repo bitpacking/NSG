@@ -3,8 +3,10 @@ package info.skyblond.nsp.ui
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -23,6 +25,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -147,7 +150,6 @@ private fun appDetailsSettingsIntent(context: Context): Intent =
 
 @Composable
 fun BluetoothEnableGate(
-    modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -159,32 +161,43 @@ fun BluetoothEnableGate(
         ActivityResultContracts.StartActivityForResult()
     ) { enabled = adapter?.isEnabled == true }
 
-    if (enabled) {
-        content()
-    } else {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                text = stringResource(R.string.bt_required_message),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Button(onClick = { launcher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) }) {
-                Text(stringResource(R.string.bt_enable))
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(onClick = {
-                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
-            }) {
-                Text(stringResource(R.string.bt_open_settings))
+    // Keep the gate in sync when Bluetooth is toggled elsewhere, e.g. from the
+    // quick-settings shade while this screen is still visible.
+    DisposableEffect(adapter) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                enabled = adapter?.isEnabled == true
             }
         }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+
+    content()
+    if (!enabled) {
+        AlertDialog(
+            onDismissRequest = {},
+            text = { Text(stringResource(R.string.bt_required_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    launcher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+                }) {
+                    Text(stringResource(R.string.bt_enable))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                }) {
+                    Text(stringResource(R.string.bt_open_settings))
+                }
+            }
+        )
     }
 }
 
