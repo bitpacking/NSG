@@ -20,6 +20,7 @@ import info.skyblond.nsp.service.connection.ConnectionProjector
 import info.skyblond.nsp.service.connection.ConnectionStateMachine
 import info.skyblond.nsp.service.connection.DeepSleepAction
 import info.skyblond.nsp.service.connection.ErrorAction
+import info.skyblond.nsp.service.connection.IdentityRecoveryPolicy
 import info.skyblond.nsp.service.connection.LinkUiState
 import info.skyblond.nsp.service.connection.ScanCycleAction
 import info.skyblond.nsp.service.connection.ScanMode
@@ -93,6 +94,8 @@ class ConnectionController(
     private var lastAdvertisedDevice: Long? = null
     private var lastAutoWakeAttempt = 0L
     private var batteryReadRequested = false
+    private var linkReady = false
+    private var identityRecoveryAttempted = false
 
     val discoveredCameras: StateFlow<List<DiscoveredCamera>>
         get() = pairingFlow.discoveredCameras
@@ -134,7 +137,32 @@ class ConnectionController(
 
     override fun isLinkConnected(): Boolean = transport.isConnected
 
+    override fun isLinkReady(): Boolean = linkReady
+
     override fun reconnectLink() = connectCurrentDevice()
+
+    /**
+     * A rejected stage-1 identity during a reconnect usually means the camera's stored
+     * SnapBridge identity changed, and the advertisement only reveals the device half.
+     * Re-extract the full identity once from that advertisement instead of looping.
+     */
+    override fun onPairingIdentityRejected(): Boolean {
+        val camera = savedCamera ?: return false
+        val advertised = lastAdvertisedDevice ?: return false
+        val shouldRecover = IdentityRecoveryPolicy.shouldReextract(
+            isReconnect = intent is ConnectIntent.Reconnect,
+            alreadyAttempted = identityRecoveryAttempted,
+            extractionActive = autoExtractFlow.isActive,
+            extractionAvailable = autoExtractFlow.canExtract()
+        )
+        if (!shouldRecover) return false
+        identityRecoveryAttempted = true
+        host.log(
+            context.getString(R.string.log_fixed_identity_rejected_reextract, advertised)
+        )
+        autoExtractFlow.startFor(camera, advertised)
+        return true
+    }
 
     override fun updateState(state: ConnectionState) = host.updateState(state)
 
@@ -171,6 +199,7 @@ class ConnectionController(
         intent = ConnectIntent.PairNew
         savedCamera = null
         adoptedDeviceId = null
+        identityRecoveryAttempted = false
     }
 
     override fun resetConnectionRetries() = connection.resetRetries()
@@ -304,6 +333,7 @@ class ConnectionController(
             knockTimeoutJob?.cancel()
             knockTimeoutJob = null
             disconnectRequested = false
+            identityRecoveryAttempted = false
             intent = ConnectIntent.Reconnect(camera, WakeIntent.MANUAL)
             updateSavedCamera(camera)
             _currentCameraName.value = camera.name
@@ -342,6 +372,7 @@ class ConnectionController(
             knockTimeoutJob?.cancel()
             knockTimeoutJob = null
             disconnectRequested = false
+            identityRecoveryAttempted = false
             _currentCameraName.value = camera.name
             updateSavedCamera(camera)
             adoptedDeviceId = null
@@ -470,6 +501,7 @@ class ConnectionController(
      */
     private fun recoverFromDeadLink(camera: PairedCamera) {
         disconnectReconnectJob?.cancel()
+        linkReady = false
         transport.disconnect()
         transport.close()
         currentDevice = null
@@ -765,6 +797,8 @@ class ConnectionController(
         transport.disconnect()
         transport.close()
         currentDevice = null
+        linkReady = false
+        identityRecoveryAttempted = false
         handshake.reset()
     }
 
@@ -793,6 +827,7 @@ class ConnectionController(
                 }
                 is BleEvent.SubscriptionsEnabled -> {
                     Log.d(TAG, "onEvent: SubscriptionsEnabled")
+                    linkReady = true
                     if (intent is ConnectIntent.Reconnect) {
                         connection.onSubscriptionsEnabled()
                         updateReconnectState()
@@ -824,6 +859,7 @@ class ConnectionController(
                 }
                 is BleEvent.Disconnected -> {
                     Log.d(TAG, "onEvent: Disconnected")
+                    linkReady = false
                     if (bonding.isAwaitingBond) {
                         Log.d(TAG, "Disconnected while waiting for classic bond - keeping state")
                     } else if (hasManagedScan()) {
@@ -932,6 +968,7 @@ class ConnectionController(
             return
         }
         batteryReadRequested = false
+        linkReady = false
         bonding.resetAttempt()
         scanController.stop(reconnectScanCallback)
         reconnectScanCallback = null
@@ -1052,6 +1089,7 @@ class ConnectionController(
             host.refreshSavedCameras()
             Log.d(TAG, "Saved paired camera: ${camera.name} [${camera.address}]")
         }
+        identityRecoveryAttempted = false
         // The wake (if any) has served its purpose; later drops follow the wake-in-sleep setting.
         updateWake(WakeIntent.NONE)
         if (intent is ConnectIntent.Reconnect) {

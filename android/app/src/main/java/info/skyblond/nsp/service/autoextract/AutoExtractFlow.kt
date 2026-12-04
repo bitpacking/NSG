@@ -63,6 +63,9 @@ class AutoExtractFlow(
     /** True while the advertisement scan that seeds the candidate list is running. */
     val isScanning: Boolean get() = scanCallback != null
 
+    /** True when SnapBridge is installed, so its device ID seeds can be recovered. */
+    fun canExtract(): Boolean = snapBridgeInstallTime() != null
+
     fun start(camera: PairedCamera) {
         scope.launch {
             if (isActive) {

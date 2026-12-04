@@ -185,6 +185,7 @@
     <string name="error_camera_disconnected">Camera disconnected</string>
     <string name="log_camera_lost_reconnecting">Camera disconnected; reconnecting automatically...</string>
     <string name="log_connection_rejected_rescan">Connection rejected by camera; rescanning to adopt the expected device ID (attempt %1$d/2)</string>
+    <string name="log_fixed_identity_rejected_reextract">Device identity rejected by the camera; re-extracting the SnapBridge identity from its advertisement (0x%1$08X)...</string>
     <string name="log_connection_dropped_waking">Camera link dropped; retrying...</string>
     <string name="log_bluetooth_error">Bluetooth error: %1$s</string>
     <string name="log_cannot_connect_hint">Cannot connect: make sure the camera is on and in pairing mode, then retry</string>

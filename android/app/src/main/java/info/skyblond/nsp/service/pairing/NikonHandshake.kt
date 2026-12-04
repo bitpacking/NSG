@@ -47,18 +47,29 @@ class NikonHandshake(
         fun writePair(bytes: ByteArray)
         fun writeId(bytes: ByteArray)
         fun isLinkConnected(): Boolean
+
+        /** True once the link's services are discovered and notifications are enabled. */
+        fun isLinkReady(): Boolean
         fun reconnectLink()
         fun updateState(state: ConnectionState)
         fun log(message: String)
         fun onAutoExtractAccepted()
         fun onAutoExtractCandidateRejected()
         fun onHandshakeFinished()
+
+        /**
+         * Called when the camera rejected the stage-1 identity after all retries.
+         * Returns true when the host started recovering the identity, so the
+         * handshake must not report a terminal error.
+         */
+        fun onPairingIdentityRejected(): Boolean
     }
 
     private val pairingEngine = NikonPairingEngine()
     private var currentStage1: PairingMessage? = null
     private var step = 0
     private var stage1RetryCount = 0
+    private var stage1RetryJob: Job? = null
     private var idWriteTimeoutJob: Job? = null
 
     /** The stage 1 message, which carries the identity the camera accepted. */
@@ -71,6 +82,8 @@ class NikonHandshake(
     fun reset() {
         idWriteTimeoutJob?.cancel()
         idWriteTimeoutJob = null
+        stage1RetryJob?.cancel()
+        stage1RetryJob = null
         currentStage1 = null
         step = 0
         stage1RetryCount = 0
@@ -82,6 +95,10 @@ class NikonHandshake(
     }
 
     fun begin() {
+        // A new link calls begin() once its subscriptions are enabled; that supersedes
+        // any stage-1 retry scheduled for the previous link.
+        stage1RetryJob?.cancel()
+        stage1RetryJob = null
         // The controller name is written only after the camera authenticated this
         // device; writing it earlier is rejected with status 128.
         sendStage1()
@@ -259,15 +276,23 @@ class NikonHandshake(
                             attempt
                         )
                     )
-                    scope.launch {
+                    stage1RetryJob?.cancel()
+                    stage1RetryJob = scope.launch {
                         delay(1_000)
                         if (step != 1) return@launch
-                        if (host.isLinkConnected()) {
-                            begin()
-                        } else {
-                            Log.d(TAG, "GATT disconnected during stage-1 retry; reconnecting first")
-                            host.log(context.getString(R.string.log_disconnected_reconnecting))
-                            host.reconnectLink()
+                        when {
+                            host.isLinkReady() -> begin()
+                            host.isLinkConnected() -> {
+                                // A replacement link is still discovering services. Its
+                                // SubscriptionsEnabled event calls begin(), which sends
+                                // stage 1, so retrying here would race it.
+                                Log.d(TAG, "Link not ready yet; stage-1 retry deferred to subscriptions")
+                            }
+                            else -> {
+                                Log.d(TAG, "GATT disconnected during stage-1 retry; reconnecting first")
+                                host.log(context.getString(R.string.log_disconnected_reconnecting))
+                                host.reconnectLink()
+                            }
                         }
                     }
                     return
@@ -306,6 +331,10 @@ class NikonHandshake(
                     context.getString(R.string.log_pairing_rejected_checklist)
                 })
         )
+        if (host.onPairingIdentityRejected()) {
+            Log.d(TAG, "Stage-1 identity rejected; the host started identity recovery")
+            return
+        }
         host.updateState(ConnectionState.Error("Pairing rejected by camera (status=$status)"))
     }
 }
