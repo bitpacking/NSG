@@ -28,6 +28,7 @@ import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.send.SendCoordinator
 import info.skyblond.nsp.service.send.SendFailure
 import info.skyblond.nsp.service.send.SendReason
+import info.skyblond.nsp.service.tile.SendNowTileState
 import info.skyblond.nsp.ui.formatTime
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -72,6 +73,8 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     private var sendJob: Job? = null
     private var sendChime: Ringtone? = null
     private var wakeSendTimeoutJob: Job? = null
+    private var tileSendTimeoutJob: Job? = null
+    private var tileSendPending = false
 
     private val locationMutex = Mutex()
 
@@ -126,12 +129,19 @@ class CameraConnectionService : Service(), ConnectionController.Host {
             return START_NOT_STICKY
         }
         if (intent?.action == NotificationHelper.ACTION_SEND_NOW) {
+            // A tile tap can cold-start the service, so enter the foreground before
+            // doing any work; this is also safe when the service is already running.
+            userExitRequested = false
+            startForegroundCompat()
+            beginTileSend()
             sendGeoOnce()
             return START_STICKY
         }
         // Any normal start (e.g. the UI starting the service again) re-enables the
         // keep-alive behavior after an explicit exit.
         userExitRequested = false
+        // A send interrupted by process death must not leave the tile highlighted.
+        if (!tileSendPending) SendNowTileState.setActive(this, false)
         startForegroundCompat()
         autoReconnectLastCamera()
         return START_STICKY
@@ -158,6 +168,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         connectionController.dispose()
         keepAliveJob?.cancel()
         wakeSendTimeoutJob?.cancel()
+        clearTileSend()
         sendChime?.stop()
         serviceScope.cancel()
     }
@@ -202,7 +213,10 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                 }
                 // A queued write reads the battery on its acknowledgement; only a
                 // refused one leaves the link idle right now.
-                if (!sent) connectionController.readBattery()
+                if (!sent) {
+                    clearTileSend()
+                    connectionController.readBattery()
+                }
             } else {
                 val failed = if (location == null) {
                     sendCoordinator.onFixMissing()
@@ -219,11 +233,15 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     override fun onSessionDisconnected() {
         stopKeepAlive()
         sendCoordinator.onDisconnected()
+        // A linked manual send cannot complete once the link drops; a pending wake
+        // survives the disconnect and keeps its tile highlight.
+        if (!sendCoordinator.isWakeSendActive) clearTileSend()
         // Keep the last fix and last-sent time visible after the camera disconnects.
         _gpsState.update { it.copy(locating = false) }
     }
 
     override fun onGeoWriteSuccess() {
+        clearTileSend()
         val reason = sendCoordinator.onWriteSucceeded()
         // The wake-then-send flow is complete; stop the wake timeout and clear the
         // session's manual-wake intent.
@@ -266,6 +284,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     fun startAutoExtract(camera: PairedCamera) = connectionController.startAutoExtract(camera)
 
     fun disconnect() {
+        clearTileSend()
         serviceScope.launch {
             connectionController.disconnect()
             geoTimeoutJob?.cancel()
@@ -296,11 +315,14 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                 val location = fetchLocation(LOCATION_TIMEOUT_MS)
                 if (state.value != ConnectionState.Ready) {
                     logEvent(getString(R.string.log_not_ready_cannot_send_gps))
+                    clearTileSend()
                     return@launch
                 }
                 if (location != null) {
                     if (sendGeo(location, SendReason.MANUAL)) {
                         logEvent(getString(R.string.log_gps_sent_manually))
+                    } else {
+                        clearTileSend()
                     }
                 } else {
                     logEvent(getString(R.string.log_gps_send_failed_no_fix))
@@ -310,6 +332,9 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                 // Not connected: a manual send always attempts a wake, even when
                 // wake-in-deep-sleep is off. A dead camera surfaces as a timeout.
                 beginManualWake()
+            } else {
+                // A write is already in flight; nothing can be queued right now.
+                clearTileSend()
             }
         }
     }
@@ -497,8 +522,28 @@ class CameraConnectionService : Service(), ConnectionController.Host {
 
     /** Flags the last send as failed; callers log the reason at the point they know it. */
     private fun markSendFailed() {
+        clearTileSend()
         _gpsState.update { it.copy(lastSendFailed = true) }
         refreshNotification()
+    }
+
+    /** Highlights the tile and arms a fallback that clears it if nothing reports back. */
+    private fun beginTileSend() {
+        tileSendPending = true
+        SendNowTileState.setActive(this, true)
+        tileSendTimeoutJob?.cancel()
+        tileSendTimeoutJob = serviceScope.launch {
+            delay(TILE_SEND_TIMEOUT_MS)
+            clearTileSend()
+        }
+    }
+
+    private fun clearTileSend() {
+        tileSendTimeoutJob?.cancel()
+        tileSendTimeoutJob = null
+        if (!tileSendPending) return
+        tileSendPending = false
+        SendNowTileState.setActive(this, false)
     }
 
     private fun writeGeoPayload(payload: ByteArray): Boolean {
@@ -524,6 +569,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         geoTimeoutJob = serviceScope.launch {
             delay(WRITE_TIMEOUT_MS)
             if (state.value is ConnectionState.Busy) {
+                clearTileSend()
                 sendCoordinator.onWriteFailed(SendFailure.WRITE_TIMEOUT)
                 logEvent(getString(R.string.log_gps_write_timeout))
                 // A silent write usually means the link is half-dead; let the session
@@ -724,5 +770,8 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         private const val LOCATION_TIMEOUT_MS = 10_000L
         private const val WRITE_TIMEOUT_MS = 10_000L
         private const val KEEP_ALIVE_MIN_AGE_MARGIN_MS = 5_000L
+
+        /** Backstop for the tile highlight; the wake budget is already 60s plus the fix and write. */
+        private const val TILE_SEND_TIMEOUT_MS = SendCoordinator.MANUAL_WAKE_SEND_TIMEOUT_MS + 15_000L
     }
 }

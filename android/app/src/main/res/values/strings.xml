@@ -76,6 +76,9 @@
     <string name="cd_open_logs">Open logs</string>
     <string name="cd_refresh_location">Refresh location</string>
 
+    <!-- Quick settings tile -->
+    <string name="tile_send_now_label">Send GNSS</string>
+
     <!-- Advanced settings -->
     <string name="menu_advanced_settings_hint">Settings</string>
     <string name="advanced_settings_title">Settings</string>

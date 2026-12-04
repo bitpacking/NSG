@@ -43,6 +43,17 @@
             android:foregroundServiceType="connectedDevice|location"
             android:stopWithTask="false" />
 
+        <service
+            android:name=".service.tile.SendNowTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_send"
+            android:label="@string/tile_send_now_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
