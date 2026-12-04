@@ -17,6 +17,7 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Binder
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
@@ -564,6 +565,13 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                         override fun onLocationChanged(location: Location) {
                             if (continuation.isActive) continuation.resume(location)
                         }
+
+                        // These are default methods at compile time but still abstract on
+                        // older platforms, where the framework calls them anyway.
+                        @Suppress("DEPRECATION")
+                        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
+                        override fun onProviderEnabled(provider: String) {}
+                        override fun onProviderDisabled(provider: String) {}
                     }
                     listener = singleListener
                     continuation.invokeOnCancellation {
