@@ -429,13 +429,21 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     // -------------------------------------------------------------------------
 
     private fun updateFixState(location: Location) {
+        // Only GNSS fixes carry a real altitude; network fixes report 0 (or no altitude)
+        // and would otherwise mask the last known value with a meaningless sea level.
+        val altitudeMeters =
+            if (location.provider == LocationManager.GPS_PROVIDER && location.hasAltitude()) {
+                location.altitude.toFloat()
+            } else {
+                _gpsState.value.altitudeMeters
+            }
         _gpsState.update {
             it.copy(
                 hasFix = true,
                 latitude = location.latitude,
                 longitude = location.longitude,
                 accuracyMeters = location.accuracy,
-                altitudeMeters = if (location.hasAltitude()) location.altitude.toFloat() else it.altitudeMeters,
+                altitudeMeters = altitudeMeters,
                 lastFixTime = if (location.time > 0) location.time else System.currentTimeMillis()
             )
         }
