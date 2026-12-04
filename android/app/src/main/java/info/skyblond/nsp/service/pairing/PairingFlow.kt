@@ -50,6 +50,9 @@ class PairingFlow(
 
         fun resetConnectionRetries()
 
+        /** Stops the owner's reconnect scan; the BLE scanner is shared and only one scan may run. */
+        fun stopReconnectScan()
+
         fun ensureSpoofName()
 
         /** Hands the selected camera back to the owner to open the BLE link. */
@@ -92,6 +95,9 @@ class PairingFlow(
     fun start() {
         scope.launch {
             host.beginPairingSelection(cameraName = null)
+            // The background reconnect scan may still own the shared scanner; stop it so
+            // it cannot connect the previous camera during the pairing session.
+            host.stopReconnectScan()
             _discoveredCameras.value = emptyList()
             host.updateState(ConnectionState.Scanning)
             if (!scanController.isAvailable) {

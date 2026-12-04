@@ -15,6 +15,7 @@ import info.skyblond.nsp.service.BleHelpers
 import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.ScanController
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -54,6 +55,7 @@ class AutoExtractFlow(
     private val queue = ArrayDeque<SnapBridgeIdSolver.Candidate>()
     private var originalFixedId: String? = null
     private var scanCallback: ScanCallback? = null
+    private var rejectJob: Job? = null
 
     var isActive: Boolean = false
         private set
@@ -76,6 +78,8 @@ class AutoExtractFlow(
             host.beginAutoExtractFor(camera)
             this@AutoExtractFlow.camera = camera
             isActive = true
+            rejectJob?.cancel()
+            rejectJob = null
             queue.clear()
             host.log(
                 context.getString(
@@ -106,6 +110,8 @@ class AutoExtractFlow(
         host.beginAutoExtractFor(camera)
         // Remember the previous fixed ID so we can restore it if every candidate is rejected.
         originalFixedId = settings.fixedDeviceIdRaw()
+        rejectJob?.cancel()
+        rejectJob = null
         queue.clear()
         // Mark the flow as active regardless of whether the caller is the standalone
         // extraction command or camera selection. This makes candidate rejection advance
@@ -135,6 +141,8 @@ class AutoExtractFlow(
     }
 
     fun onAccepted() {
+        rejectJob?.cancel()
+        rejectJob = null
         isActive = false
         queue.clear()
         originalFixedId = null
@@ -149,7 +157,9 @@ class AutoExtractFlow(
     }
 
     fun onRejected() {
-        scope.launch {
+        if (!isActive) return
+        rejectJob?.cancel()
+        rejectJob = scope.launch {
             delay(1_500)
             testNextCandidate()
         }
@@ -157,6 +167,10 @@ class AutoExtractFlow(
 
     /** Stops the scan and restores the pre-extraction fixed ID. */
     fun cancel() {
+        // A rejection waiting to advance must not run after the flow is torn down:
+        // it would overwrite the restored fixed ID with the cleared original.
+        rejectJob?.cancel()
+        rejectJob = null
         scanController.stop(scanCallback)
         scanCallback = null
         if (!isActive) return
@@ -236,6 +250,9 @@ class AutoExtractFlow(
     }
 
     private fun testNextCandidate() {
+        // A delayed rejection can fire after a cancel/new flow; only the active flow
+        // may touch the candidate queue and the fixed ID.
+        if (!isActive) return
         val candidate = queue.removeFirstOrNull()
         val current = camera
         if (candidate == null || current == null) {
