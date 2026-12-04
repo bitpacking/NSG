@@ -1,5 +1,7 @@
 package info.skyblond.nsp.service.connection
 
+import kotlin.random.Random
+
 /** Scan profile for one reconnect scan cycle. */
 enum class ScanMode { LOW_LATENCY, BALANCED }
 
@@ -9,6 +11,9 @@ object ScanPolicy {
 
     /** Pause between background scan cycles; a manual wake rescans immediately. */
     const val RETRY_DELAY_MS = 5_000L
+
+    /** Half-width of the random spread applied to a background pause after a miss. */
+    private const val RETRY_JITTER_MS = 2_500L
 
     /** Cooldown before scanning resumes while the battery-saving pause is active. */
     const val BATTERY_RECHECK_MS = 60_000L
@@ -20,9 +25,19 @@ object ScanPolicy {
     fun scanMode(isManualWake: Boolean): ScanMode =
         if (isManualWake) ScanMode.LOW_LATENCY else ScanMode.BALANCED
 
-    /** A manual wake rescans immediately; background waits out the power-saving delay. */
-    fun retryDelayMs(isManualWake: Boolean): Long =
-        if (isManualWake) 0L else RETRY_DELAY_MS
+    /**
+     * A manual wake rescans immediately. A background miss waits [RETRY_DELAY_MS] plus or
+     * minus [RETRY_JITTER_MS]: a sleeping camera advertises sparsely, and a fixed pause can
+     * keep the scan windows locked out of phase with those advertisements indefinitely.
+     * Spreading the pause keeps the mean duty cycle unchanged. A camera that was seen in
+     * the finished window keeps the fixed pause, because the window already overlaps it.
+     */
+    fun retryDelayMs(isManualWake: Boolean, sawCameraInWindow: Boolean): Long = when {
+        isManualWake -> 0L
+        sawCameraInWindow -> RETRY_DELAY_MS
+        else -> RETRY_DELAY_MS - RETRY_JITTER_MS +
+            Random.nextLong(0L, RETRY_JITTER_MS * 2 + 1)
+    }
 
     /**
      * True when a scan cycle should be skipped because the phone is below the

@@ -95,6 +95,7 @@ class ConnectionController(
     private var disconnectRequested = false
     private var adoptedDeviceId: Long? = null
     private var lastAdvertisedDevice: Long? = null
+    private var scanWindowSawCamera = false
     private var lastAutoWakeAttempt = 0L
     private var batteryReadRequested = false
     private var cameraInfoLogged = false
@@ -576,6 +577,7 @@ class ConnectionController(
         scanController.stop(reconnectScanCallback)
 
         lastAdvertisedDevice = null
+        scanWindowSawCamera = false
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult?) {
                 result ?: return
@@ -588,6 +590,7 @@ class ConnectionController(
                     return
                 }
 
+                scanWindowSawCamera = true
                 Log.d(
                     TAG,
                     "Reconnect scan candidate: ${result.device.address} name=$name rssi=${result.rssi} " +
@@ -762,7 +765,7 @@ class ConnectionController(
                 if (reconnectScanCallback !== callback) return@launch
                 scanController.stop(callback)
                 reconnectScanCallback = null
-                val cycle = connection.onScanCycleEnded()
+                val cycle = connection.onScanCycleEnded(sawCameraInWindow = scanWindowSawCamera)
                 if (cycle.action == ScanCycleAction.RESCAN_NOW) {
                     // Keep the user informed for the whole wake window, and rescan
                     // immediately instead of applying the battery-saving pause.
@@ -783,7 +786,7 @@ class ConnectionController(
                     host.log(
                         context.getString(
                             R.string.log_reconnect_scan_retry,
-                            ScanPolicy.RETRY_DELAY_MS / 1000,
+                            ((cycle.delayMs + 500) / 1000).toInt(),
                             cycle.attempt
                         )
                     )

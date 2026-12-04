@@ -34,11 +34,8 @@ enum class ErrorAction {
 /** What to do after the BLE link dropped without a deliberate disconnect. */
 enum class DisconnectAction { IGNORE, RECONNECT_AFTER_DELAY }
 
-/** One finished scan cycle: the new attempt number and whether to rescan immediately. */
-data class ScanCycle(val attempt: Int, val action: ScanCycleAction) {
-    val delayMs: Long
-        get() = if (action == ScanCycleAction.RESCAN_NOW) 0L else ScanPolicy.RETRY_DELAY_MS
-}
+/** One finished scan cycle: the new attempt number, the rescan decision and its pause. */
+data class ScanCycle(val attempt: Int, val action: ScanCycleAction, val delayMs: Long)
 
 /**
  * Explicit state machine for the saved-camera reconnect path. It tracks the
@@ -102,14 +99,18 @@ class ConnectionStateMachine(private val now: () -> Long = System::currentTimeMi
         if (state !is LinkState.Sleeping) state = LinkState.BatteryPaused
     }
 
-    /** A scan cycle ended without a match: advance the attempt and pick a rescan delay. */
-    fun onScanCycleEnded(): ScanCycle {
+    /**
+     * A scan cycle ended without connecting: advance the attempt and pick a rescan delay.
+     * [sawCameraInWindow] tells whether the camera advertised during the finished window.
+     */
+    fun onScanCycleEnded(sawCameraInWindow: Boolean = false): ScanCycle {
         scanningAttempt++
         if (state !is LinkState.Sleeping) state = LinkState.Scanning(scanningAttempt)
         return ScanCycle(
             attempt = scanningAttempt,
             action = if (isManualWake) ScanCycleAction.RESCAN_NOW
-            else ScanCycleAction.RESCAN_AFTER_DELAY
+            else ScanCycleAction.RESCAN_AFTER_DELAY,
+            delayMs = ScanPolicy.retryDelayMs(isManualWake, sawCameraInWindow)
         )
     }
 

@@ -30,8 +30,18 @@ class ConnectionStateMachineTest {
         machine.begin(WakeIntent.NONE, resetRetries = true)
         val background = machine.onScanCycleEnded()
         assertEquals(ScanCycleAction.RESCAN_AFTER_DELAY, background.action)
-        assertEquals(ScanPolicy.RETRY_DELAY_MS, background.delayMs)
+        assertTrue(
+            background.delayMs in ScanPolicy.RETRY_DELAY_MS / 2..ScanPolicy.RETRY_DELAY_MS * 3 / 2
+        )
         assertEquals(1, background.attempt)
+    }
+
+    @Test
+    fun aCameraSeenInTheWindowKeepsTheFixedBackgroundPause() {
+        machine.begin(WakeIntent.NONE, resetRetries = true)
+        val cycle = machine.onScanCycleEnded(sawCameraInWindow = true)
+        assertEquals(ScanCycleAction.RESCAN_AFTER_DELAY, cycle.action)
+        assertEquals(ScanPolicy.RETRY_DELAY_MS, cycle.delayMs)
     }
 
     @Test

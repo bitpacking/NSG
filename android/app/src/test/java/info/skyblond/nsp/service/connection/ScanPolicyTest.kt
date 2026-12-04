@@ -10,9 +10,23 @@ class ScanPolicyTest {
     @Test
     fun manualWakeScansAggressivelyAndImmediately() {
         assertEquals(ScanMode.LOW_LATENCY, ScanPolicy.scanMode(isManualWake = true))
-        assertEquals(0L, ScanPolicy.retryDelayMs(isManualWake = true))
+        assertEquals(0L, ScanPolicy.retryDelayMs(isManualWake = true, sawCameraInWindow = false))
         assertEquals(ScanMode.BALANCED, ScanPolicy.scanMode(isManualWake = false))
-        assertEquals(ScanPolicy.RETRY_DELAY_MS, ScanPolicy.retryDelayMs(isManualWake = false))
+        assertEquals(
+            ScanPolicy.RETRY_DELAY_MS,
+            ScanPolicy.retryDelayMs(isManualWake = false, sawCameraInWindow = true)
+        )
+    }
+
+    @Test
+    fun backgroundMissesUseAJitteredPauseAroundTheMean() {
+        val delays = List(200) {
+            ScanPolicy.retryDelayMs(isManualWake = false, sawCameraInWindow = false)
+        }
+        delays.forEach {
+            assertTrue(it in ScanPolicy.RETRY_DELAY_MS / 2..ScanPolicy.RETRY_DELAY_MS * 3 / 2)
+        }
+        assertTrue(delays.toSet().size > 1)
     }
 
     @Test
