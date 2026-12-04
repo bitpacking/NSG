@@ -58,20 +58,41 @@ class SendCoordinatorTest {
     }
 
     @Test
-    fun catchUpIsSuppressedRightAfterAQueuedSend() {
+    fun aReconnectBeforeTheIntervalDoesNotCatchUp() {
         nowMillis = 1_000L
         coordinator.beginSend(SendReason.AUTO)
         coordinator.beginWrite()
         coordinator.onWriteQueued()
         coordinator.onWriteSucceeded()
 
-        nowMillis = 1_000L + SendCoordinator.CATCH_UP_MIN_AGE_MS - 1
+        // The link dropped and came back, but the next automatic send is not due yet.
+        nowMillis = 1_000L + 30_000L
         assertNull(coordinator.onLinkReady(autoSendDue = false, autoWakeEnabled = false))
+
+        // Once the interval has elapsed, the missed send is caught up.
+        nowMillis = 1_000L + 60_000L
+        assertEquals(
+            SendReason.CATCH_UP,
+            coordinator.onLinkReady(autoSendDue = true, autoWakeEnabled = false)
+        )
+    }
+
+    @Test
+    fun aDueCatchUpWaitsForTheMinimumAge() {
+        nowMillis = 1_000L
+        coordinator.beginSend(SendReason.AUTO)
+        coordinator.beginWrite()
+        coordinator.onWriteQueued()
+        coordinator.onWriteSucceeded()
+
+        // A short interval can make the send due before the minimum age has passed.
+        nowMillis = 1_000L + SendCoordinator.CATCH_UP_MIN_AGE_MS - 1
+        assertNull(coordinator.onLinkReady(autoSendDue = true, autoWakeEnabled = false))
 
         nowMillis = 1_000L + SendCoordinator.CATCH_UP_MIN_AGE_MS
         assertEquals(
             SendReason.CATCH_UP,
-            coordinator.onLinkReady(autoSendDue = false, autoWakeEnabled = false)
+            coordinator.onLinkReady(autoSendDue = true, autoWakeEnabled = false)
         )
     }
 

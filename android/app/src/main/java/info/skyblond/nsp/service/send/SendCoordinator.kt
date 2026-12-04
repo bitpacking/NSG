@@ -68,8 +68,8 @@ class SendCoordinator(
 
     /**
      * The link became ready; decides what to send now. A pending manual wake wins,
-     * then a due automatic send with wake-in-sleep on, then a catch-up send unless
-     * one happened recently. Null when there is nothing to send.
+     * then a due automatic send with wake-in-sleep on, then a catch-up for an
+     * interval that elapsed while disconnected. Null when nothing is due.
      */
     fun onLinkReady(autoSendDue: Boolean, autoWakeEnabled: Boolean): SendReason? {
         when (state) {
@@ -80,7 +80,9 @@ class SendCoordinator(
         val reason = when {
             state is SendState.AwaitingWake -> SendReason.MANUAL
             autoSendDue && autoWakeEnabled -> SendReason.AUTO
-            !sentRecently() -> SendReason.CATCH_UP
+            // Catch up only a send that was actually missed: a reconnect before the
+            // next send is due must not push an extra payload.
+            autoSendDue && !sentRecently() -> SendReason.CATCH_UP
             else -> null
         } ?: return null
         state = SendState.AwaitingFix(reason)
@@ -162,7 +164,7 @@ class SendCoordinator(
     }
 
     companion object {
-        /** Skip the catch-up send right after a reconnect when a send happened within this window. */
+        /** Skip a due catch-up send when a send happened within this window, even for short intervals. */
         const val CATCH_UP_MIN_AGE_MS = 15_000L
 
         /** Budget for a manual wake-and-send, including the deep-sleep broadcast wait and the fix. */
