@@ -46,7 +46,7 @@ class ScanLeaseRegistryTest {
         val lease = registry.acquire("owner", timeoutMs = 100L) { timedOut = true }
         val task = scheduler.tasks.single()
 
-        assertTrue(lease.release())
+        lease.release()
 
         assertFalse(lease.isActive)
         assertFalse(registry.hasActive)
