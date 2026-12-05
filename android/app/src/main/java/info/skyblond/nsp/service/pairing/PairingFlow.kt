@@ -18,6 +18,7 @@ import info.skyblond.nsp.service.BleHelpers
 import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.ScanController
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 private const val TAG = "PairingFlow"
+private const val SCAN_TIMEOUT_MS = 15_000L
 
 /**
  * Runs the new-camera pairing scan and turns the advertisements it sees into the
@@ -65,6 +67,7 @@ class PairingFlow(
     }
 
     private var lastAdvertisedDevice: Long? = null
+    private var scanTimeoutJob: Job? = null
 
     private val _discoveredCameras = MutableStateFlow<List<DiscoveredCamera>>(emptyList())
     val discoveredCameras: StateFlow<List<DiscoveredCamera>> = _discoveredCameras.asStateFlow()
@@ -114,15 +117,11 @@ class PairingFlow(
                 val scanSettings = ScanSettings.Builder()
                     .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                     .build()
+                // A repeated start supersedes the previous scan; the shared scanner
+                // should only serve the current pairing session.
+                scanController.stop(scanCallback)
                 scanController.start(listOf(filter), scanSettings, scanCallback)
-                // Stop scan automatically after 15 seconds.
-                scope.launch {
-                    delay(15_000)
-                    if (host.currentState() is ConnectionState.Scanning) {
-                        stop()
-                        host.log(context.getString(R.string.log_scan_timeout))
-                    }
-                }
+                scheduleScanTimeout()
             } catch (e: SecurityException) {
                 host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
             } catch (e: Exception) {
@@ -134,10 +133,26 @@ class PairingFlow(
     }
 
     fun stop() {
+        // The timeout belongs to the scan it was scheduled for; cancelling it here
+        // keeps it from stopping a later scan that reuses the same callback.
+        scanTimeoutJob?.cancel()
+        scanTimeoutJob = null
         scope.launch {
             scanController.stop(scanCallback)
             if (host.currentState() is ConnectionState.Scanning) {
                 host.updateState(ConnectionState.Idle)
+            }
+        }
+    }
+
+    /** Stops the scan after [SCAN_TIMEOUT_MS] unless a newer scan replaced it. */
+    private fun scheduleScanTimeout() {
+        scanTimeoutJob?.cancel()
+        scanTimeoutJob = scope.launch {
+            delay(SCAN_TIMEOUT_MS)
+            if (host.currentState() is ConnectionState.Scanning) {
+                stop()
+                host.log(context.getString(R.string.log_scan_timeout))
             }
         }
     }
@@ -195,6 +210,8 @@ class PairingFlow(
 
     /** Stops the scan and drops the discovered list; the scanner is shared with the owner. */
     fun dispose() {
+        scanTimeoutJob?.cancel()
+        scanTimeoutJob = null
         scanController.stop(scanCallback)
         _discoveredCameras.value = emptyList()
         lastAdvertisedDevice = null
