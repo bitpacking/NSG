@@ -12,7 +12,6 @@ import info.skyblond.nsp.ble.protocol.SnapBridgeIdSolver
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.BleHelpers
-import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.ScanController
 import info.skyblond.nsp.service.ScanLease
 import kotlinx.coroutines.CoroutineScope
@@ -40,8 +39,15 @@ class AutoExtractFlow(
     private val host: Host
 ) {
     interface Host {
-        fun updateState(state: ConnectionState)
         fun log(message: String)
+
+        /** Publishes the advertisement seed-scan start. */
+        fun onAutoExtractScanStarted()
+
+        /** The extraction scan or candidate pass ended without a link. */
+        fun onAutoExtractScanEnded()
+
+        fun onAutoExtractScanFailed(reason: String)
 
         /** Marks the owner as targeting this camera for SnapBridge ID recovery. */
         fun beginAutoExtractFor(camera: PairedCamera)
@@ -79,7 +85,7 @@ class AutoExtractFlow(
             val installTime = snapBridgeInstallTime()
             if (installTime == null) {
                 host.log(context.getString(R.string.log_snapbridge_not_found_cannot_extract, SNAPBRIDGE_PACKAGE))
-                host.updateState(ConnectionState.Error(context.getString(R.string.error_snapbridge_not_installed)))
+                host.onAutoExtractScanFailed(context.getString(R.string.error_snapbridge_not_installed))
                 return@launch
             }
             beginSession(camera)
@@ -102,11 +108,7 @@ class AutoExtractFlow(
             host.log(
                 context.getString(R.string.log_snapbridge_not_found_install_first, SNAPBRIDGE_PACKAGE)
             )
-            host.updateState(
-                ConnectionState.Error(
-                    context.getString(R.string.error_snapbridge_not_installed)
-                )
-            )
+            host.onAutoExtractScanFailed(context.getString(R.string.error_snapbridge_not_installed))
             return
         }
         // Marking the flow active here covers both callers (the standalone extraction
@@ -123,7 +125,7 @@ class AutoExtractFlow(
             if (all.isEmpty()) {
                 host.log(context.getString(R.string.log_no_candidates_failed))
                 isActive = false
-                host.updateState(ConnectionState.Error(context.getString(R.string.error_no_candidate_device_id)))
+                host.onAutoExtractScanFailed(context.getString(R.string.error_no_candidate_device_id))
                 return
             }
             host.log(context.getString(R.string.log_alltime_candidates_count, all.size))
@@ -203,7 +205,7 @@ class AutoExtractFlow(
             isActive = false
             return
         }
-        host.updateState(ConnectionState.Scanning)
+        host.onAutoExtractScanStarted()
         host.stopReconnectScan()
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult?) {
@@ -231,7 +233,7 @@ class AutoExtractFlow(
                 scanController.stop(this)
                 seedLease = null
                 isActive = false
-                host.updateState(ConnectionState.Error(context.getString(R.string.log_scan_failed, errorCode)))
+                host.onAutoExtractScanFailed(context.getString(R.string.log_scan_failed, errorCode))
             }
         }
         val scanSettings = ScanSettings.Builder()
@@ -247,14 +249,14 @@ class AutoExtractFlow(
                     seedLease = null
                     isActive = false
                     host.log(context.getString(R.string.log_autoextract_no_advertisement))
-                    host.updateState(ConnectionState.Idle)
+                    host.onAutoExtractScanEnded()
                 },
             )
         } catch (e: SecurityException) {
             host.log(context.getString(R.string.log_autoextract_missing_bt_permission))
             isActive = false
             seedLease = null
-            host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
+            host.onAutoExtractScanFailed(context.getString(R.string.error_missing_bt_permission))
         } catch (e: Exception) {
             host.log(context.getString(R.string.log_autoextract_scan_start_failed, e.message))
             isActive = false
@@ -275,7 +277,7 @@ class AutoExtractFlow(
             settings.setFixedDeviceId(originalFixedId)
             originalFixedId = null
             host.log(context.getString(R.string.log_all_candidates_rejected))
-            host.updateState(ConnectionState.Idle)
+            host.onAutoExtractScanEnded()
             return
         }
         host.log(

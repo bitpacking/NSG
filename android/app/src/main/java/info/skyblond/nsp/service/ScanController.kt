@@ -112,6 +112,11 @@ class ScanController(context: Context, scope: CoroutineScope) {
         leases.release(callback)
     }
 
+    /** Stops whichever scan currently owns the scanner. */
+    fun stopCurrent() {
+        leases.releaseCurrent()
+    }
+
     /** True while [callback] owns the current scan. */
     fun isActive(callback: ScanCallback): Boolean = leases.isActive(callback)
 }

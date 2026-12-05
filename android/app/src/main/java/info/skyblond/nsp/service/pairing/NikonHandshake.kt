@@ -10,7 +10,6 @@ import info.skyblond.nsp.ble.protocol.NikonPairingEngine
 import info.skyblond.nsp.ble.protocol.PairingMessage
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.data.SettingsRepository
-import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.toHex
 import info.skyblond.nsp.service.toHexString
 import java.util.UUID
@@ -52,7 +51,7 @@ class NikonHandshake(
         /** True once the link's services are discovered and notifications are enabled. */
         fun isLinkReady(): Boolean
         fun reconnectLink()
-        fun updateState(state: ConnectionState)
+        fun onHandshakeFailed(reason: String)
         fun log(message: String)
         fun onAutoExtractAccepted()
         fun onAutoExtractCandidateRejected()
@@ -156,7 +155,7 @@ class NikonHandshake(
                 if (stage3 == null) {
                     Log.e(TAG, "Salt verification failed - handshake aborted")
                     host.log(context.getString(R.string.log_salt_verification_failed))
-                    host.updateState(ConnectionState.Error(context.getString(R.string.error_salt_mismatch)))
+                    host.onHandshakeFailed(context.getString(R.string.error_salt_mismatch))
                     return
                 }
                 Log.d(
@@ -328,6 +327,6 @@ class NikonHandshake(
             Log.d(TAG, "Stage-1 identity rejected; the host started identity recovery")
             return
         }
-        host.updateState(ConnectionState.Error(context.getString(R.string.error_pairing_rejected, status)))
+        host.onHandshakeFailed(context.getString(R.string.error_pairing_rejected, status))
     }
 }

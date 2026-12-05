@@ -7,8 +7,8 @@ sealed interface ConnectIntent {
     /** Pair a new camera; no saved identity is trusted yet. */
     data object PairNew : ConnectIntent
 
-    /** Reconnect to a saved camera. */
-    data class Reconnect(val camera: PairedCamera, val wake: WakeIntent) : ConnectIntent
+    /** Reconnect to the session's saved camera. */
+    data object Reconnect : ConnectIntent
 
     /** Recover the SnapBridge device ID a camera expects. */
     data class AutoExtract(val camera: PairedCamera) : ConnectIntent

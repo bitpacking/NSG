@@ -12,7 +12,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import info.skyblond.nsp.R
 import info.skyblond.nsp.service.BleHelpers
-import info.skyblond.nsp.service.ConnectionState
+import info.skyblond.nsp.service.connection.ConnectionState
 import info.skyblond.nsp.service.ScanController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -38,11 +38,15 @@ class ClassicBonding(
     /** Everything the bonding flow needs from the session that owns it. */
     interface Host {
         fun currentState(): ConnectionState
-        fun updateState(state: ConnectionState)
         fun log(message: String)
         fun currentBleDevice(): BluetoothDevice?
         fun isNewPairing(): Boolean
         fun isHandshakeFinished(): Boolean
+
+        /** Publishes that the system bonding flow is in progress. */
+        fun onBondingStarted()
+
+        fun onBondingFailed(reason: String)
 
         /** Drops the BLE link so the system pairing dialog can take over the radio. */
         fun disconnectBleForPairing()
@@ -84,7 +88,7 @@ class ClassicBonding(
                     )
                     Log.d(TAG, "Bond state changed for ${device.address}: $previousBondState -> $bondState")
                     when (bondState) {
-                        BluetoothDevice.BOND_BONDING -> host.updateState(ConnectionState.Bonding)
+                        BluetoothDevice.BOND_BONDING -> host.onBondingStarted()
                         BluetoothDevice.BOND_BONDED -> {
                             bondingTimeoutJob?.cancel()
                             if (device.address == classicDevice?.address) {
@@ -177,7 +181,7 @@ class ClassicBonding(
 
     /** Starts a fresh bond: drops the BLE link, arms the timeout and scans classic. */
     fun beginBonding() {
-        host.updateState(ConnectionState.Bonding)
+        host.onBondingStarted()
         isAwaitingBond = true
         Log.d(TAG, "Not bonded yet; disconnecting BLE GATT to allow classic pairing")
         host.disconnectBleForPairing()
@@ -189,7 +193,7 @@ class ClassicBonding(
                 host.log(context.getString(R.string.log_pairing_timeout))
                 isAwaitingBond = false
                 stopClassicDiscovery()
-                host.updateState(ConnectionState.Error(context.getString(R.string.error_bonding_timeout)))
+                host.onBondingFailed(context.getString(R.string.error_bonding_timeout))
             }
         }
         // Give the camera a moment to switch to classic mode after the BLE handshake
@@ -364,7 +368,7 @@ class ClassicBonding(
                 host.log(context.getString(R.string.log_repeated_pairing_failures))
                 isAwaitingBond = false
                 stopClassicDiscovery()
-                host.updateState(ConnectionState.Error(context.getString(R.string.error_classic_pairing_failed)))
+                host.onBondingFailed(context.getString(R.string.error_classic_pairing_failed))
                 return
             }
             scope.launch {

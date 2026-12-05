@@ -95,6 +95,12 @@ class ScanLeaseRegistry(
         return release(lease)
     }
 
+    /** Detaches the current lease, if any. */
+    fun releaseCurrent(): Boolean {
+        val current = synchronized(lock) { active?.lease } ?: return false
+        return release(current)
+    }
+
     fun isActive(lease: ScanLease): Boolean = synchronized(lock) { active?.lease === lease }
 
     fun isActive(owner: Any): Boolean = synchronized(lock) { active?.lease?.owner === owner }

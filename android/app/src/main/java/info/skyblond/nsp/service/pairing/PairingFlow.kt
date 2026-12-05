@@ -15,7 +15,6 @@ import info.skyblond.nsp.data.DiscoveredCamera
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.BleHelpers
-import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.ScanController
 import info.skyblond.nsp.service.ScanLease
 import kotlinx.coroutines.CoroutineScope
@@ -41,10 +40,16 @@ class PairingFlow(
     private val host: Host
 ) {
     interface Host {
-        fun currentState(): ConnectionState
-        fun updateState(state: ConnectionState)
         fun log(message: String)
         fun isPairingIntent(): Boolean
+
+        /** Publishes the pairing scan start. */
+        fun onPairingScanStarted()
+
+        /** Leaves Scanning if the pairing scan still owns it; returns whether it published. */
+        fun onPairingScanEnded(): Boolean
+
+        fun onPairingScanFailed(reason: String)
 
         /** Resets the owner for a user-driven pairing session, optionally naming the selected camera. */
         fun beginPairingSelection(cameraName: String?)
@@ -93,7 +98,7 @@ class PairingFlow(
             scanController.stop(this)
             scanLease = null
             host.log(context.getString(R.string.log_scan_failed, errorCode))
-            host.updateState(ConnectionState.Error(context.getString(R.string.log_scan_failed, errorCode)))
+            host.onPairingScanFailed(context.getString(R.string.log_scan_failed, errorCode))
         }
     }
 
@@ -104,12 +109,10 @@ class PairingFlow(
             // it cannot connect the previous camera during the pairing session.
             host.stopReconnectScan()
             _discoveredCameras.value = emptyList()
-            host.updateState(ConnectionState.Scanning)
+            host.onPairingScanStarted()
             if (!scanController.isAvailable) {
                 host.log(context.getString(R.string.log_bluetooth_scanner_unavailable))
-                host.updateState(
-                    ConnectionState.Error(context.getString(R.string.log_bluetooth_scanner_unavailable))
-                )
+                host.onPairingScanFailed(context.getString(R.string.log_bluetooth_scanner_unavailable))
                 return@launch
             }
             host.log(context.getString(R.string.log_pairing_scan_started))
@@ -128,17 +131,16 @@ class PairingFlow(
                     callback = scanCallback,
                     timeoutMs = SCAN_TIMEOUT_MS,
                     onTimeout = {
-                        if (host.currentState() is ConnectionState.Scanning) {
-                            host.updateState(ConnectionState.Idle)
+                        if (host.onPairingScanEnded()) {
                             host.log(context.getString(R.string.log_scan_timeout))
                         }
                     },
                 )
             } catch (e: SecurityException) {
-                host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
+                host.onPairingScanFailed(context.getString(R.string.error_missing_bt_permission))
             } catch (e: Exception) {
-                host.updateState(
-                    ConnectionState.Error(context.getString(R.string.error_scan_start_failed, e.message ?: ""))
+                host.onPairingScanFailed(
+                    context.getString(R.string.error_scan_start_failed, e.message ?: "")
                 )
             }
         }
@@ -147,9 +149,7 @@ class PairingFlow(
     fun stop() {
         scanLease?.release()
         scanLease = null
-        if (host.currentState() is ConnectionState.Scanning) {
-            host.updateState(ConnectionState.Idle)
-        }
+        host.onPairingScanEnded()
     }
 
     fun select(camera: DiscoveredCamera) {
@@ -160,6 +160,8 @@ class PairingFlow(
             host.resetConnectionRetries()
             val advertised = camera.manufacturerData?.let { BleHelpers.extractAdvertisedDeviceId(it) }
             val fixedDevice = settings.fixedDeviceId()
+            val controllerName = settings.spoofControllerName()
+                ?: BleHelpers.DEFAULT_CONTROLLER_NAME
             if (advertised != null && fixedDevice != null && advertised != fixedDevice) {
                 // The fixed identity no longer matches what the camera advertises (e.g. the
                 // camera was re-paired with another device). Clear it so the auto-extraction
@@ -187,8 +189,7 @@ class PairingFlow(
                         addressType = BluetoothDevice.DEVICE_TYPE_LE,
                         device = advertised,
                         nonce = 0L,
-                        controllerName = settings.spoofControllerName()
-                            ?: BleHelpers.DEFAULT_CONTROLLER_NAME
+                        controllerName = controllerName
                     ),
                     advertisedDevice = advertised
                 )
@@ -197,8 +198,7 @@ class PairingFlow(
             host.beginPairingConnection(
                 device = remoteDevice(camera.address),
                 adoptedDeviceId = advertised,
-                controllerName = settings.spoofControllerName()
-                    ?: BleHelpers.DEFAULT_CONTROLLER_NAME
+                controllerName = controllerName
             )
         }
     }

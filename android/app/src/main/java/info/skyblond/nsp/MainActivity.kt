@@ -81,7 +81,7 @@ import androidx.core.content.ContextCompat
 import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.BleHelpers
 import info.skyblond.nsp.service.CameraConnectionService
-import info.skyblond.nsp.service.ConnectionState
+import info.skyblond.nsp.service.connection.ConnectionState
 import info.skyblond.nsp.service.GpsState
 import info.skyblond.nsp.service.LogEntry
 import info.skyblond.nsp.ui.BackgroundLocationPrompt

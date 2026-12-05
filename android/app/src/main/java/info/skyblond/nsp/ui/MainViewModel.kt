@@ -14,7 +14,7 @@ import info.skyblond.nsp.data.DiscoveredCamera
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.service.CameraConnectionService
 import info.skyblond.nsp.service.GpsState
-import info.skyblond.nsp.service.ConnectionState
+import info.skyblond.nsp.service.connection.ConnectionState
 import info.skyblond.nsp.service.LogEntry
 import info.skyblond.nsp.service.TimeSyncEvent
 import kotlinx.coroutines.Job

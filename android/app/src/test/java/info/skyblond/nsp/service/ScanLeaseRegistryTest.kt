@@ -96,6 +96,24 @@ class ScanLeaseRegistryTest {
     }
 
     @Test
+    fun releaseCurrentDetachesOnlyTheCurrentLease() {
+        assertFalse(registry.releaseCurrent())
+
+        var timedOut = false
+        val lease = registry.acquire("owner", timeoutMs = 100L) { timedOut = true }
+        val task = scheduler.tasks.single()
+
+        assertTrue(registry.releaseCurrent())
+
+        assertFalse(lease.isActive)
+        assertFalse(registry.hasActive)
+        assertEquals(listOf<Any>("owner"), detached)
+        assertFalse(timedOut)
+        assertTrue(task.canceled)
+        assertFalse(registry.releaseCurrent())
+    }
+
+    @Test
     fun ownerLookupsAndReleaseMatchOnlyTheCurrentOwner() {
         val first = registry.acquire("first")
         assertTrue(registry.isActive("first"))

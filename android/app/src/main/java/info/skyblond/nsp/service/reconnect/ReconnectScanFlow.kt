@@ -12,7 +12,7 @@ import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.BatteryStatus
 import info.skyblond.nsp.service.BleHelpers
-import info.skyblond.nsp.service.ConnectionState
+import info.skyblond.nsp.service.connection.ConnectionState
 import info.skyblond.nsp.service.NikonAdvertisement
 import info.skyblond.nsp.service.ScanController
 import info.skyblond.nsp.service.ScanLease
@@ -56,8 +56,10 @@ class ReconnectScanFlow(
     /** Callbacks the controller implements to make connection decisions. */
     interface Host {
         fun currentState(): ConnectionState
-        fun updateState(state: ConnectionState)
         fun log(message: String)
+
+        /** The reconnect scan cannot run because Bluetooth is off or permission is missing. */
+        fun onScanError(reason: String)
 
         /** True when the current intent allows a reconnect scan. */
         fun isScanAllowed(): Boolean
@@ -91,8 +93,6 @@ class ReconnectScanFlow(
     @Volatile
     private var lease: ScanLease? = null
 
-    @Volatile
-    private var scanCallback: ScanCallback? = null
     private var retryJob: Job? = null
     private var pendingScanCamera: PairedCamera? = null
     private var pausedLogged = false
@@ -131,7 +131,7 @@ class ReconnectScanFlow(
                 pendingScanCamera = camera
                 Log.w(TAG, "Bluetooth is off; waiting for it to be enabled")
                 host.log(context.getString(R.string.log_waiting_for_bluetooth))
-                host.updateState(ConnectionState.Error(context.getString(R.string.error_bluetooth_disabled)))
+                host.onScanError(context.getString(R.string.error_bluetooth_disabled))
                 return
             }
             Log.e(TAG, "BluetoothLeScanner is null, cannot start reconnect scan")
@@ -168,9 +168,9 @@ class ReconnectScanFlow(
                 val advertisement = BleHelpers.parseNikonAdvertisement(result.scanRecord)
                 when (host.onCameraSeen(camera, result, advertisement)) {
                     CameraSeenAction.KEEP_SCANNING -> Unit
-                    CameraSeenAction.CONNECT -> stop(this)
+                    CameraSeenAction.CONNECT -> stop()
                     CameraSeenAction.RETRY_WAKE -> {
-                        stop(this)
+                        stop()
                         scheduleWakeRetry(camera)
                     }
                 }
@@ -186,9 +186,6 @@ class ReconnectScanFlow(
                 handleScanUnavailable(camera)
             }
         }
-        // Remember the callback before startScan: a result delivered during that
-        // call arrives before the returned lease has been stored.
-        scanCallback = callback
         // A manual wake is a foreground action that should find the camera quickly;
         // background reconnects stay on the power-saving balanced mode.
         val scanSettings = ScanSettings.Builder()
@@ -221,7 +218,6 @@ class ReconnectScanFlow(
                 timeoutMs = ScanPolicy.SCAN_TIMEOUT_MS,
                 onTimeout = {
                     lease = null
-                    scanCallback = null
                     scheduleRetry(
                         camera,
                         host.onScanCycleEnded(camera, sawCameraInWindow)
@@ -229,8 +225,7 @@ class ReconnectScanFlow(
                 },
             )
         } catch (e: SecurityException) {
-            scanCallback = null
-            host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
+            host.onScanError(context.getString(R.string.error_missing_bt_permission))
         } catch (e: Exception) {
             Log.w(TAG, "Reconnect scan start failed: ${e.message}", e)
             handleScanUnavailable(camera)
@@ -239,13 +234,12 @@ class ReconnectScanFlow(
 
     /**
      * Stops the scan and its pending retry, and forgets a camera that was waiting
-     * for Bluetooth. Stops by callback identity rather than by lease, because a
-     * result delivered during startScan arrives before the returned lease has
-     * been stored.
+     * for Bluetooth. Stops by the current ownership rather than a stored callback,
+     * so a result delivered during startScan (before the returned lease has been
+     * stored) still stops the scan it belongs to.
      */
-    fun stop(callback: ScanCallback? = null) {
-        (callback ?: scanCallback)?.let(scanController::stop)
-        scanCallback = null
+    fun stop() {
+        scanController.stopCurrent()
         lease?.release()
         lease = null
         retryJob?.cancel()

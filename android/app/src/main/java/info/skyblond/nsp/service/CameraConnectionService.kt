@@ -25,6 +25,7 @@ import info.skyblond.nsp.data.DiscoveredCamera
 import info.skyblond.nsp.data.PairedCamera
 import info.skyblond.nsp.R
 import info.skyblond.nsp.data.SettingsRepository
+import info.skyblond.nsp.service.connection.ConnectionState
 import info.skyblond.nsp.service.send.SendCoordinator
 import info.skyblond.nsp.service.send.SendFailure
 import info.skyblond.nsp.service.send.SendReason
@@ -85,9 +86,10 @@ class CameraConnectionService : Service(), ConnectionController.Host {
     /** Coordinates of the queued write, logged once the camera acknowledges it. */
     private var pendingSendCoords: Pair<Double, Double>? = null
 
+    private data class PendingFix(val location: Location, val fetchedAtMillis: Long)
+
     /** Fix fetched before a manual wake, reused when still fresh once the link is up. */
-    private var pendingWakeFix: Location? = null
-    private var pendingWakeFixAt: Long = 0L
+    private var pendingWakeFix: PendingFix? = null
 
     private val locationMutex = Mutex()
 
@@ -338,7 +340,6 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         serviceScope.launch {
             connectionController.disconnect()
             geoTimeoutJob?.cancel()
-            updateServiceState(ConnectionState.Idle)
             keepAliveJob?.cancel()
             sendJob?.cancel()
             sendCoordinator.reset()
@@ -393,8 +394,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                     }
                     is ConnectionState.Busy -> clearTileSend()
                     else -> {
-                        pendingWakeFix = location
-                        pendingWakeFixAt = System.currentTimeMillis()
+                        pendingWakeFix = PendingFix(location, System.currentTimeMillis())
                         // A manual send always attempts a wake, even when
                         // wake-in-deep-sleep is off. A dead camera surfaces as a timeout.
                         beginManualWake()
@@ -570,16 +570,15 @@ class CameraConnectionService : Service(), ConnectionController.Host {
 
     /** The pre-wake fix, if it is still young enough to write; always clears the cache. */
     private fun takePendingWakeFix(): Location? {
-        val fix = pendingWakeFix
-        val fetchedAt = pendingWakeFixAt
+        val fix = pendingWakeFix ?: return null
         clearPendingWakeFix()
-        if (fix == null) return null
-        return fix.takeIf { System.currentTimeMillis() - fetchedAt <= PRESEND_FIX_MAX_AGE_MS }
+        return fix.location.takeIf {
+            System.currentTimeMillis() - fix.fetchedAtMillis <= PRESEND_FIX_MAX_AGE_MS
+        }
     }
 
     private fun clearPendingWakeFix() {
         pendingWakeFix = null
-        pendingWakeFixAt = 0L
     }
 
     /** Highlights the tile and arms a fallback that clears it if nothing reports back. */
@@ -631,9 +630,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                 // A silent write usually means the link is half-dead; let the session
                 // tear it down and start the reconnect scan instead of flipping back to
                 // Ready, which would just retry forever on the same dead link.
-                if (!connectionController.handleGeoWriteTimeout()) {
-                    updateServiceState(ConnectionState.Ready)
-                }
+                connectionController.handleGeoWriteTimeout()
             }
         }
         return true
