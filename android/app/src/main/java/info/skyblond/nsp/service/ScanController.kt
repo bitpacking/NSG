@@ -53,9 +53,6 @@ class ScanController(context: Context, scope: CoroutineScope) {
     /** Whether Bluetooth is turned on, regardless of whether the scanner is usable yet. */
     val isEnabled: Boolean get() = adapter?.isEnabled == true
 
-    /** True while any owner holds the scanner. */
-    val isScanning: Boolean get() = leases.hasActive
-
     /**
      * Emits the adapter's enabled state on every change. Collecting registers the
      * receiver; cancelling the collection unregisters it.

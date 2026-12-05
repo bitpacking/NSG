@@ -105,8 +105,6 @@ class ScanLeaseRegistry(
 
     fun isActive(owner: Any): Boolean = synchronized(lock) { active?.lease?.owner === owner }
 
-    val hasActive: Boolean get() = synchronized(lock) { active != null }
-
     private fun detachIfCurrent(lease: ScanLease, cancelTimeout: Boolean): Boolean {
         val entry = synchronized(lock) {
             val current = active ?: return false

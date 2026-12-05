@@ -37,7 +37,7 @@ class ScanLeaseRegistryTest {
         assertFalse(first.isActive)
         assertTrue(second.isActive)
         assertEquals(listOf<Any>("first"), detached)
-        assertTrue(registry.hasActive)
+        assertTrue(registry.isActive("second"))
     }
 
     @Test
@@ -49,7 +49,7 @@ class ScanLeaseRegistryTest {
         lease.release()
 
         assertFalse(lease.isActive)
-        assertFalse(registry.hasActive)
+        assertFalse(registry.isActive("owner"))
         assertEquals(listOf<Any>("owner"), detached)
         assertFalse(timedOut)
         assertTrue(task.canceled)
@@ -106,7 +106,7 @@ class ScanLeaseRegistryTest {
         assertTrue(registry.releaseCurrent())
 
         assertFalse(lease.isActive)
-        assertFalse(registry.hasActive)
+        assertFalse(registry.isActive("owner"))
         assertEquals(listOf<Any>("owner"), detached)
         assertFalse(timedOut)
         assertTrue(task.canceled)
@@ -127,6 +127,6 @@ class ScanLeaseRegistryTest {
         assertFalse(registry.release("first"))
         assertTrue(second.isActive)
         assertTrue(registry.release("second"))
-        assertFalse(registry.hasActive)
+        assertFalse(registry.isActive("second"))
     }
 }

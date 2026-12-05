@@ -722,11 +722,7 @@ class ConnectionController(
             Log.d(TAG, "Knock link closed; rescanning to complete the wake")
             knockTimeoutJob?.cancel()
             knockTimeoutJob = null
-            transport.close()
-            currentDevice = null
-            session.onKnockDisconnected()
-            val camera = session.savedCamera
-            if (camera != null) reconnectScanFlow.startAfterKnock(camera)
+            closeKnockLink()
         } else {
             if (session.intent is ConnectIntent.Reconnect) {
                 session.onDisconnected()
@@ -857,12 +853,16 @@ class ConnectionController(
             Log.w(TAG, "Knock link did not close in time; rescanning")
             // This coroutine is the timeout itself; clear it without cancelling.
             knockTimeoutJob = null
-            transport.close()
-            currentDevice = null
-            session.onKnockDisconnected()
-            val camera = session.savedCamera
-            if (camera != null) reconnectScanFlow.startAfterKnock(camera)
+            closeKnockLink()
         }
+    }
+
+    /** Drops the spent wake link and rescans so the camera advertises its wake state. */
+    private fun closeKnockLink() {
+        transport.close()
+        currentDevice = null
+        session.onKnockDisconnected()
+        session.savedCamera?.let { reconnectScanFlow.startAfterKnock(it) }
     }
 
     private fun handleWriteDone(uuid: java.util.UUID, status: Int) {

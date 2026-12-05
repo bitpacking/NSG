@@ -247,7 +247,6 @@ class ReconnectScanFlow(
      */
     fun stop() {
         scanController.stopCurrent()
-        lease?.release()
         lease = null
         retryJob?.cancel()
         retryJob = null
@@ -316,28 +315,13 @@ class ReconnectScanFlow(
                 )
             )
         }
-        retryJob?.cancel()
-        retryJob = scope.launch {
-            delay(cycle.delayMs)
-            retryJob = null
-            if (host.isScanAllowed() && isWaitingForCamera() && host.isCurrentCamera(camera)) {
-                start(camera)
-            }
-        }
+        scheduleRetryAfter(cycle.delayMs, camera) { isWaitingForCamera() }
     }
 
     /** Retries the scan after the wake budget ran out. */
     private fun scheduleWakeRetry(camera: PairedCamera) {
-        retryJob?.cancel()
-        retryJob = scope.launch {
-            delay(ScanPolicy.RETRY_DELAY_MS)
-            retryJob = null
-            if (host.isScanAllowed() &&
-                host.isCurrentCamera(camera) &&
-                host.currentState() is ConnectionState.Error
-            ) {
-                start(camera)
-            }
+        scheduleRetryAfter(ScanPolicy.RETRY_DELAY_MS, camera) {
+            host.currentState() is ConnectionState.Error
         }
     }
 
@@ -346,11 +330,23 @@ class ReconnectScanFlow(
      * re-checks after a cooldown instead of waking the radio every few seconds.
      */
     private fun scheduleBatteryRetry(camera: PairedCamera) {
+        scheduleRetryAfter(ScanPolicy.BATTERY_RECHECK_MS, camera) { isWaitingForCamera() }
+    }
+
+    /**
+     * Retries the scan after [delayMs], replacing any pending retry. The scan runs only
+     * if the session still wants it and [shouldStart] holds at fire time.
+     */
+    private fun scheduleRetryAfter(
+        delayMs: Long,
+        camera: PairedCamera,
+        shouldStart: () -> Boolean,
+    ) {
         retryJob?.cancel()
         retryJob = scope.launch {
-            delay(ScanPolicy.BATTERY_RECHECK_MS)
+            delay(delayMs)
             retryJob = null
-            if (host.isScanAllowed() && isWaitingForCamera() && host.isCurrentCamera(camera)) {
+            if (host.isScanAllowed() && host.isCurrentCamera(camera) && shouldStart()) {
                 start(camera)
             }
         }
