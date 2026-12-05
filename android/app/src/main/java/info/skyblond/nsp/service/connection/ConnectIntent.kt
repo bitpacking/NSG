@@ -20,8 +20,5 @@ enum class WakeIntent {
     NONE,
 
     /** The user is sending or connecting: wake the camera regardless of settings and battery. */
-    MANUAL,
-
-    /** Wake-in-sleep is enabled and an automatic send is due. */
-    AUTO
+    MANUAL
 }

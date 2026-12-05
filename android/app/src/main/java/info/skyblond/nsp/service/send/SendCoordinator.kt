@@ -39,8 +39,6 @@ class SendCoordinator(
     var isWakeSendActive: Boolean = false
         private set
 
-    val isAwaitingWake: Boolean get() = state is SendState.AwaitingWake
-
     /** Starts a manual wake-and-send. False when a send is already in flight. */
     fun beginManualWake(): Boolean {
         if (isWakeSendActive) return false

@@ -15,7 +15,6 @@ class SendCoordinatorTest {
     fun manualWakeStartsOnceAndDedupesRepeats() {
         assertTrue(coordinator.beginManualWake())
         assertEquals(SendState.AwaitingWake(SendReason.MANUAL), coordinator.state)
-        assertTrue(coordinator.isAwaitingWake)
         assertFalse(coordinator.beginManualWake())
     }
 

@@ -66,7 +66,6 @@ class ConnectionStateMachine(private val now: () -> Long = System::currentTimeMi
         private set
 
     val isManualWake: Boolean get() = wake == WakeIntent.MANUAL
-    val isSleeping: Boolean get() = state is LinkState.Sleeping
     val isKnocking: Boolean get() = state is LinkState.Knocking
 
     /** True once a wake sequence has begun and has not yet finished. */
@@ -233,9 +232,6 @@ class ConnectionStateMachine(private val now: () -> Long = System::currentTimeMi
         scanningAttempt = 0
         state = LinkState.Backoff(now() + RECONNECT_BACKOFF_MS)
     }
-
-    /** Re-checks a sleeping camera after wake-in-sleep was enabled. */
-    fun onWakeSettingEnabled(): Boolean = isSleeping
 
     fun reset() {
         state = LinkState.Idle
