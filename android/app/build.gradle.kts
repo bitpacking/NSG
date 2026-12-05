@@ -16,8 +16,8 @@ android {
         // Support Android 7 (API 24)+ so an old spare phone can act as the GPS device
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
