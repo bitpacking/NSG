@@ -238,8 +238,6 @@ class PairingFlow(
             return
         }
 
-        val saved = settings.loadSavedCameras()
-        val isNew = saved.none { it.address == result.device.address }
         val hasManData = (record?.manufacturerSpecificData?.size() ?: 0) > 0
 
         if (hasManData) {
@@ -253,7 +251,7 @@ class PairingFlow(
             }
         }
 
-        val discovered = DiscoveredCamera(result, isNew)
+        val discovered = DiscoveredCamera(result)
         val current = _discoveredCameras.value.toMutableList()
         if (current.none { it.address == discovered.address }) {
             current.add(discovered)

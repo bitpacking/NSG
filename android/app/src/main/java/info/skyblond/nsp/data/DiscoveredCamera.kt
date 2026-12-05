@@ -10,10 +10,9 @@ import android.bluetooth.le.ScanResult
 data class DiscoveredCamera(
     val name: String,
     val address: String,
-    val manufacturerData: ByteArray?,
-    val isNew: Boolean
+    val manufacturerData: ByteArray?
 ) {
-    constructor(result: ScanResult, isNew: Boolean) : this(
+    constructor(result: ScanResult) : this(
         name = result.device.name ?: result.device.address ?: "Unknown",
         address = result.device.address ?: "",
         manufacturerData = result.scanRecord?.manufacturerSpecificData?.let { data ->
@@ -26,17 +25,16 @@ data class DiscoveredCamera(
                 data.get(key)?.forEach { builder.add(it) }
             }
             builder.toByteArray()
-        },
-        isNew = isNew
+        }
     )
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is DiscoveredCamera) return false
-        return address == other.address && isNew == other.isNew
+        return address == other.address
     }
 
     override fun hashCode(): Int {
-        return 31 * address.hashCode() + isNew.hashCode()
+        return address.hashCode()
     }
 }
