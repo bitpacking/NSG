@@ -18,9 +18,9 @@
 
     <!-- Connection states -->
     <string name="state_idle">Idle</string>
-    <string name="state_scanning">Scanning...</string>
+    <string name="state_scanning">Searching for camera...</string>
     <string name="state_waking">Waking camera...</string>
-    <string name="state_paused">Scanning paused (low battery)</string>
+    <string name="state_paused">Camera search paused (low battery)</string>
     <string name="state_connecting">Connecting...</string>
     <string name="state_discovering">Discovering...</string>
     <string name="state_pairing">Pairing...</string>
