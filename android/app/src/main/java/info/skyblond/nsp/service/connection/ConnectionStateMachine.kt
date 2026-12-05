@@ -22,6 +22,9 @@ enum class ScanCycleAction { RESCAN_NOW, RESCAN_AFTER_DELAY }
 /** What to do after a deep-sleep advertisement. */
 enum class DeepSleepAction { STAY_SLEEPING, KNOCK, CONNECT, GIVE_UP }
 
+/** What to do when a scan could not start or run. */
+enum class ScanUnavailableAction { FALLBACK_CONNECT, RETRY_AFTER_DELAY }
+
 /** How to handle a GATT failure during a reconnect. */
 enum class ErrorAction {
     ADOPT_BROADCAST_ID,
@@ -151,9 +154,16 @@ class ConnectionStateMachine(private val now: () -> Long = System::currentTimeMi
         state = LinkState.Connecting(wakeProbe)
     }
 
-    /** The scan could not run; the session falls back to the saved address. */
-    fun onScanFallback() {
+    /**
+     * The scan could not start or run. [allowWake] is true when a manual wake or a
+     * permitted automatic wake already authorised connecting. Otherwise retrying the
+     * scan is the only safe move: the camera may be asleep, and the connection itself
+     * would wake it.
+     */
+    fun onScanUnavailable(allowWake: Boolean): ScanUnavailableAction {
+        if (!allowWake) return ScanUnavailableAction.RETRY_AFTER_DELAY
         state = LinkState.Connecting(wakeProbe = false)
+        return ScanUnavailableAction.FALLBACK_CONNECT
     }
 
     fun onConnected(): LinkState {

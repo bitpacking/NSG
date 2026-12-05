@@ -59,6 +59,28 @@ class ConnectionStateMachineTest {
     }
 
     @Test
+    fun anUnavailableScanLeavesASleepingCameraAsleep() {
+        machine.begin(WakeIntent.NONE, resetRetries = true)
+        machine.onDeepSleep(allowWake = false, quickWakeUp = false)
+        assertEquals(LinkState.Sleeping, machine.state)
+        assertEquals(
+            ScanUnavailableAction.RETRY_AFTER_DELAY,
+            machine.onScanUnavailable(allowWake = false)
+        )
+        assertEquals(LinkState.Sleeping, machine.state)
+    }
+
+    @Test
+    fun anUnavailableScanConnectsOnlyWhenWakeIsAuthorized() {
+        machine.begin(WakeIntent.NONE, resetRetries = true)
+        assertEquals(
+            ScanUnavailableAction.FALLBACK_CONNECT,
+            machine.onScanUnavailable(allowWake = true)
+        )
+        assertEquals(LinkState.Connecting(wakeProbe = false), machine.state)
+    }
+
+    @Test
     fun quickWakeCameraConnectsWithoutKnocking() {
         machine.begin(WakeIntent.MANUAL, resetRetries = true)
         assertEquals(

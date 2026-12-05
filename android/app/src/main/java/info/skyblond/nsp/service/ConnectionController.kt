@@ -22,9 +22,11 @@ import info.skyblond.nsp.service.connection.DeepSleepAction
 import info.skyblond.nsp.service.connection.ErrorAction
 import info.skyblond.nsp.service.connection.IdentityRecoveryPolicy
 import info.skyblond.nsp.service.connection.LinkUiState
+import info.skyblond.nsp.service.connection.ScanCycle
 import info.skyblond.nsp.service.connection.ScanCycleAction
 import info.skyblond.nsp.service.connection.ScanMode
 import info.skyblond.nsp.service.connection.ScanPolicy
+import info.skyblond.nsp.service.connection.ScanUnavailableAction
 import info.skyblond.nsp.service.connection.WakeIntent
 import info.skyblond.nsp.service.pairing.ClassicBonding
 import info.skyblond.nsp.service.pairing.NikonHandshake
@@ -509,6 +511,10 @@ class ConnectionController(
             lastAutoWakeMillis = lastAutoWakeAttempt
         )
 
+    /** True when a pending wake authorises connecting without an advertisement. */
+    private fun isWakeAuthorized(): Boolean =
+        isManualWake || connection.wakeInProgress || autoWakeAllowed()
+
     /** True while the session is waiting on camera advertisements instead of a live link. */
     private fun isWaitingForCamera(): Boolean {
         val state = host.currentState()
@@ -544,6 +550,68 @@ class ConnectionController(
                 startReconnectScan(camera)
             }
         }
+    }
+
+    /**
+     * Logs a finished scan cycle when the user should hear about it, then schedules
+     * the next one. A manual wake rescans immediately; background scans wait out the
+     * pause the state machine computed.
+     */
+    private fun scheduleScanRetry(camera: PairedCamera, cycle: ScanCycle) {
+        if (cycle.action == ScanCycleAction.RESCAN_NOW) {
+            // Keep the user informed for the whole wake window, and rescan
+            // immediately instead of applying the battery-saving pause.
+            host.log(
+                context.getString(
+                    R.string.log_manual_wake_scan_retry,
+                    cycle.attempt
+                )
+            )
+        } else if (ScanPolicy.shouldLogRetryMiss(
+                cycle.attempt,
+                isSleeping = host.currentState() is ConnectionState.Sleeping
+            )
+        ) {
+            // Log the first miss, then once a minute, so a powered-off camera
+            // does not flood the log buffer. A sleeping camera was found on
+            // purpose, so the "not found" message would be misleading.
+            host.log(
+                context.getString(
+                    R.string.log_reconnect_scan_retry,
+                    ((cycle.delayMs + 500) / 1000).toInt(),
+                    cycle.attempt
+                )
+            )
+        }
+        reconnectScanRetryJob?.cancel()
+        reconnectScanRetryJob = scope.launch {
+            delay(cycle.delayMs)
+            if (isWaitingForCamera() && savedCamera?.address == camera.address) {
+                startReconnectScan(camera)
+            }
+        }
+    }
+
+    /**
+     * Handles a scan cycle that could not start or run. Connecting blind is only safe
+     * when a wake is already authorised; otherwise the camera may be asleep and the
+     * connection itself would wake it, so retry the scan instead.
+     */
+    private fun handleScanUnavailable(camera: PairedCamera) {
+        reconnectScanTimeoutJob?.cancel()
+        reconnectScanTimeoutJob = null
+        reconnectScanRetryJob?.cancel()
+        reconnectScanRetryJob = null
+        reconnectScanCallback = null
+        if (connection.onScanUnavailable(isWakeAuthorized()) == ScanUnavailableAction.FALLBACK_CONNECT) {
+            if (!isManualWake && connection.knockAttempts <= 1) {
+                lastAutoWakeAttempt = System.currentTimeMillis()
+            }
+            currentDevice = remoteDevice(camera.address)
+            connectCurrentDevice()
+            return
+        }
+        scheduleScanRetry(camera, connection.onScanCycleEnded(sawCameraInWindow = false))
     }
 
     /**
@@ -616,9 +684,7 @@ class ConnectionController(
                 return
             }
             Log.e(TAG, "BluetoothLeScanner is null, cannot start reconnect scan")
-            connection.onScanFallback()
-            currentDevice = remoteDevice(camera.address)
-            connectCurrentDevice()
+            handleScanUnavailable(camera)
             return
         }
         pendingScanCamera = null
@@ -700,7 +766,7 @@ class ConnectionController(
                 // sequence started it runs to completion regardless of the throttle.
                 var knock = false
                 if (advertisement != null && advertisement.deepSleep) {
-                    val allowWake = isManualWake || connection.wakeInProgress || autoWakeAllowed()
+                    val allowWake = isWakeAuthorized()
                     when (connection.onDeepSleep(allowWake, advertisement.quickWakeUp)) {
                         DeepSleepAction.STAY_SLEEPING -> {
                             if (host.currentState() !is ConnectionState.Sleeping) {
@@ -782,13 +848,9 @@ class ConnectionController(
             }
 
             override fun onScanFailed(errorCode: Int) {
+                if (reconnectScanCallback !== this) return
                 Log.w(TAG, "Reconnect scan failed: errorCode=$errorCode")
-                reconnectScanTimeoutJob?.cancel()
-                reconnectScanRetryJob?.cancel()
-                reconnectScanCallback = null
-                connection.onScanFallback()
-                currentDevice = remoteDevice(camera.address)
-                connectCurrentDevice()
+                handleScanUnavailable(camera)
             }
         }
         reconnectScanCallback = callback
@@ -822,45 +884,16 @@ class ConnectionController(
                 if (reconnectScanCallback !== callback) return@launch
                 scanController.stop(callback)
                 reconnectScanCallback = null
-                val cycle = connection.onScanCycleEnded(sawCameraInWindow = scanWindowSawCamera)
-                if (cycle.action == ScanCycleAction.RESCAN_NOW) {
-                    // Keep the user informed for the whole wake window, and rescan
-                    // immediately instead of applying the battery-saving pause.
-                    host.log(
-                        context.getString(
-                            R.string.log_manual_wake_scan_retry,
-                            cycle.attempt
-                        )
-                    )
-                } else if (ScanPolicy.shouldLogRetryMiss(
-                        cycle.attempt,
-                        isSleeping = host.currentState() is ConnectionState.Sleeping
-                    )
-                ) {
-                    // Log the first miss, then once a minute, so a powered-off camera
-                    // does not flood the log buffer. A sleeping camera was found on
-                    // purpose, so the "not found" message would be misleading.
-                    host.log(
-                        context.getString(
-                            R.string.log_reconnect_scan_retry,
-                            ((cycle.delayMs + 500) / 1000).toInt(),
-                            cycle.attempt
-                        )
-                    )
-                }
-                reconnectScanRetryJob = scope.launch {
-                    delay(cycle.delayMs)
-                    if (isWaitingForCamera() && savedCamera?.address == camera.address) {
-                        startReconnectScan(camera)
-                    }
-                }
+                scheduleScanRetry(
+                    camera,
+                    connection.onScanCycleEnded(sawCameraInWindow = scanWindowSawCamera)
+                )
             }
         } catch (e: SecurityException) {
             host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
         } catch (e: Exception) {
             Log.w(TAG, "Reconnect scan start failed: ${e.message}", e)
-            currentDevice = remoteDevice(camera.address)
-            connectCurrentDevice()
+            handleScanUnavailable(camera)
         }
     }
 
