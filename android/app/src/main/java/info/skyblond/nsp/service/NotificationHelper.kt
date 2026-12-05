@@ -77,6 +77,8 @@ object NotificationHelper {
         }
         return builder
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
             .build()
     }
 

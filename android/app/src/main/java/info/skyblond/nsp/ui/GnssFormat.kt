@@ -1,5 +1,7 @@
 package info.skyblond.nsp.ui
 
+import android.content.Context
+import info.skyblond.nsp.R
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -31,17 +33,34 @@ internal fun formatTime(epochMillis: Long?): String {
     return SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(epochMillis))
 }
 
-internal enum class FixAgeUnit { JUST_NOW, SECONDS, MINUTES, HOURS, DAYS }
+internal enum class FixAgeUnit { JUST_NOW, SECONDS, MINUTES, HOURS, DAYS, YEARS }
 
 internal data class FixAge(val value: Long, val unit: FixAgeUnit)
 
+private const val DAYS_PER_YEAR = 365L
+private const val MILLIS_PER_DAY = 86_400_000L
+
 internal fun fixAge(nowMillis: Long, fixMillis: Long): FixAge {
     val ageMillis = (nowMillis - fixMillis).coerceAtLeast(0L)
+    val yearMillis = DAYS_PER_YEAR * MILLIS_PER_DAY
     return when {
         ageMillis < 5_000L -> FixAge(0L, FixAgeUnit.JUST_NOW)
         ageMillis < 60_000L -> FixAge(ageMillis / 1_000L, FixAgeUnit.SECONDS)
         ageMillis < 3_600_000L -> FixAge(ageMillis / 60_000L, FixAgeUnit.MINUTES)
-        ageMillis < 86_400_000L -> FixAge(ageMillis / 3_600_000L, FixAgeUnit.HOURS)
-        else -> FixAge(ageMillis / 86_400_000L, FixAgeUnit.DAYS)
+        ageMillis < MILLIS_PER_DAY -> FixAge(ageMillis / 3_600_000L, FixAgeUnit.HOURS)
+        ageMillis < yearMillis -> FixAge(ageMillis / MILLIS_PER_DAY, FixAgeUnit.DAYS)
+        else -> FixAge(ageMillis / yearMillis, FixAgeUnit.YEARS)
+    }
+}
+
+internal fun fixAgeText(context: Context, nowMillis: Long, thenMillis: Long): String {
+    val age = fixAge(nowMillis, thenMillis)
+    return when (age.unit) {
+        FixAgeUnit.JUST_NOW -> context.getString(R.string.location_age_just_now)
+        FixAgeUnit.SECONDS -> context.getString(R.string.location_age_seconds, age.value)
+        FixAgeUnit.MINUTES -> context.getString(R.string.location_age_minutes, age.value)
+        FixAgeUnit.HOURS -> context.getString(R.string.location_age_hours, age.value)
+        FixAgeUnit.DAYS -> context.getString(R.string.location_age_days, age.value)
+        FixAgeUnit.YEARS -> context.getString(R.string.location_age_years, age.value)
     }
 }

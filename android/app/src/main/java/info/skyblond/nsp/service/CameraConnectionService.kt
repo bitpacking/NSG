@@ -32,7 +32,7 @@ import info.skyblond.nsp.service.send.SendCoordinator
 import info.skyblond.nsp.service.send.SendFailure
 import info.skyblond.nsp.service.send.SendReason
 import info.skyblond.nsp.service.tile.SendNowTileState
-import info.skyblond.nsp.ui.formatTime
+import info.skyblond.nsp.ui.fixAgeText
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -56,6 +56,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "CameraConnectionService"
+
+/** How often the relative "last sent" time in the notification is refreshed. */
+private const val NOTIFICATION_REFRESH_INTERVAL_MS = 60_000L
 
 /**
  * Foreground service shell: owns the lifecycle, the observable state,
@@ -129,6 +132,12 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         _defaultCameraName.value = settingsRepository.defaultConnectCameraName()
         refreshSavedCameras()
         NotificationHelper.createChannel(this)
+        serviceScope.launch {
+            while (isActive) {
+                delay(NOTIFICATION_REFRESH_INTERVAL_MS)
+                if (_gpsState.value.lastSentTime != null) refreshNotification()
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -826,7 +835,10 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         val title = when {
             gps.lastSendFailed -> getString(R.string.last_send_failed)
             gps.lastSentTime != null ->
-                getString(R.string.notification_title_last_sent, formatTime(gps.lastSentTime))
+                getString(
+                    R.string.notification_title_last_sent,
+                    fixAgeText(this, System.currentTimeMillis(), gps.lastSentTime)
+                )
             else -> getString(R.string.notification_title_never_sent)
         }
         val battery = cameraBatteryPercent ?: return title

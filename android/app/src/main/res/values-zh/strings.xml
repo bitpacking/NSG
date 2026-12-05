@@ -42,7 +42,7 @@
     <!-- Notifications -->
     <string name="notification_channel_name">相机连接</string>
     <string name="notification_channel_description">保持与尼康相机的连接</string>
-    <string name="notification_title_last_sent">上次发送 %1$s</string>
+    <string name="notification_title_last_sent">最后发送：%1$s</string>
     <string name="notification_title_never_sent">尚未发送</string>
     <string name="notification_title_battery_suffix">" · 相机电量 %1$d%%"</string>
 
@@ -67,7 +67,7 @@
     <string name="label_longitude">经度</string>
     <string name="label_accuracy">精度</string>
     <string name="label_altitude">海拔</string>
-    <string name="label_last_sent">上次发送</string>
+    <string name="label_last_sent">最后发送</string>
     <string name="last_send_failed">发送失败</string>
     <string name="section_send">发送</string>
     <string name="location_age_just_now">刚刚</string>
@@ -75,6 +75,7 @@
     <string name="location_age_minutes">%1$d 分钟前</string>
     <string name="location_age_hours">%1$d 小时前</string>
     <string name="location_age_days">%1$d 天前</string>
+    <string name="location_age_years">%1$d 年前</string>
     <string name="cd_select_camera">选择相机</string>
     <string name="cd_open_logs">查看日志</string>
     <string name="cd_refresh_location">刷新定位</string>

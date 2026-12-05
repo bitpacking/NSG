@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,16 +87,16 @@ import info.skyblond.nsp.service.LogEntry
 import info.skyblond.nsp.ui.BackgroundLocationPrompt
 import info.skyblond.nsp.ui.BluetoothEnableGate
 import info.skyblond.nsp.ui.DiscoveredCameraDialog
-import info.skyblond.nsp.ui.FixAgeUnit
 import info.skyblond.nsp.ui.MainViewModel
 import info.skyblond.nsp.ui.PermissionHandler
 import info.skyblond.nsp.ui.RequiredPermissions
 import info.skyblond.nsp.ui.SavedCameraDialog
+import info.skyblond.nsp.ui.UNKNOWN_VALUE
+import info.skyblond.nsp.ui.fixAgeText
 import info.skyblond.nsp.ui.formatAccuracy
 import info.skyblond.nsp.ui.formatAltitude
 import info.skyblond.nsp.ui.formatLatitude
 import info.skyblond.nsp.ui.formatLongitude
-import info.skyblond.nsp.ui.fixAge
 import info.skyblond.nsp.ui.formatTime
 import info.skyblond.nsp.ui.theme.NikonSmartGPSTheme
 import kotlinx.coroutines.delay
@@ -629,7 +630,7 @@ private fun GnssCard(
                 }
                 val fixTime = gps.lastFixTime
                 if (gps.hasFix && fixTime != null) {
-                    FixAgeLabel(fixTime = fixTime)
+                    RelativeTimeLabel(epochMillis = fixTime)
                 }
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -659,25 +660,22 @@ private fun GnssCard(
 }
 
 @Composable
-private fun FixAgeLabel(fixTime: Long) {
-    var now by remember(fixTime) { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(fixTime) {
+private fun RelativeTimeLabel(
+    epochMillis: Long,
+    style: TextStyle = MaterialTheme.typography.bodySmall,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    var now by remember(epochMillis) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(epochMillis) {
         while (true) {
             now = System.currentTimeMillis()
             delay(1_000L)
         }
     }
-    val age = fixAge(now, fixTime)
     Text(
-        text = when (age.unit) {
-            FixAgeUnit.JUST_NOW -> stringResource(R.string.location_age_just_now)
-            FixAgeUnit.SECONDS -> stringResource(R.string.location_age_seconds, age.value)
-            FixAgeUnit.MINUTES -> stringResource(R.string.location_age_minutes, age.value)
-            FixAgeUnit.HOURS -> stringResource(R.string.location_age_hours, age.value)
-            FixAgeUnit.DAYS -> stringResource(R.string.location_age_days, age.value)
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
+        text = fixAgeText(LocalContext.current, now, epochMillis),
+        style = style,
+        color = color
     )
 }
 
@@ -703,19 +701,24 @@ private fun SendCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                Text(
-                    text = if (gps.lastSendFailed) {
-                        stringResource(R.string.last_send_failed)
-                    } else {
-                        formatTime(gps.lastSentTime)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (gps.lastSendFailed) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        LocalContentColor.current
-                    }
-                )
+                val lastSent = gps.lastSentTime
+                when {
+                    gps.lastSendFailed -> Text(
+                        text = stringResource(R.string.last_send_failed),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    lastSent != null -> RelativeTimeLabel(
+                        epochMillis = lastSent,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalContentColor.current
+                    )
+                    else -> Text(
+                        text = UNKNOWN_VALUE,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalContentColor.current
+                    )
+                }
             }
             Button(
                 onClick = onSend,

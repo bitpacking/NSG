@@ -45,6 +45,7 @@ class GnssFormatTest {
         assertEquals(FixAge(3, FixAgeUnit.MINUTES), fixAge(nowMillis = 190_000L, fixMillis = 10_000L))
         assertEquals(FixAge(2, FixAgeUnit.HOURS), fixAge(nowMillis = 7_210_000L, fixMillis = 10_000L))
         assertEquals(FixAge(2, FixAgeUnit.DAYS), fixAge(nowMillis = 172_810_000L, fixMillis = 10_000L))
+        assertEquals(FixAge(1, FixAgeUnit.YEARS), fixAge(nowMillis = 31_536_010_000L, fixMillis = 10_000L))
     }
 
     @Test

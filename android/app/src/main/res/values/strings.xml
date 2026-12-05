@@ -77,6 +77,7 @@
     <string name="location_age_minutes">%1$d min ago</string>
     <string name="location_age_hours">%1$d h ago</string>
     <string name="location_age_days">%1$d d ago</string>
+    <string name="location_age_years">%1$d y ago</string>
     <string name="cd_select_camera">Select camera</string>
     <string name="cd_open_logs">Open logs</string>
     <string name="cd_refresh_location">Refresh location</string>
