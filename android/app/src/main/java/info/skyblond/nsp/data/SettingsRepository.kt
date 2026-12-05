@@ -11,10 +11,22 @@ class SettingsRepository(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+    private class CachedCameras(
+        val source: Set<String>,
+        val cameras: List<PairedCamera>,
+    )
+
+    private val cameraCacheLock = Any()
+    private var cameraCache: CachedCameras? = null
+
     fun loadSavedCameras(): List<PairedCamera> {
-        return prefs.getStringSet(KEY_CAMERAS, emptySet())?.map {
-            PairedCamera.fromJson(it)
-        }?.sortedBy { it.name } ?: emptyList()
+        val source = prefs.getStringSet(KEY_CAMERAS, emptySet()) ?: emptySet()
+        synchronized(cameraCacheLock) {
+            cameraCache?.takeIf { it.source == source }?.let { return it.cameras }
+            val cameras = source.map { PairedCamera.fromJson(it) }.sortedBy { it.name }
+            cameraCache = CachedCameras(source, cameras)
+            return cameras
+        }
     }
 
     fun setLastUsedCamera(name: String) {
@@ -185,9 +197,14 @@ class SettingsRepository(context: Context) {
     }
 
     private fun store(cameras: List<PairedCamera>) {
+        val source = cameras.map { it.toJson() }.toSet()
         prefs.edit()
-            .putStringSet(KEY_CAMERAS, cameras.map { it.toJson() }.toSet())
+            .putStringSet(KEY_CAMERAS, source)
             .apply()
+        val sorted = cameras.sortedBy { it.name }
+        synchronized(cameraCacheLock) {
+            cameraCache = CachedCameras(source, sorted)
+        }
     }
 
     companion object {
