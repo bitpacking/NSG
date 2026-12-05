@@ -18,6 +18,12 @@ object ScanPolicy {
     /** Cooldown before scanning resumes while the battery-saving pause is active. */
     const val BATTERY_RECHECK_MS = 60_000L
 
+    /** Wait before restarting the scan after the camera link dropped unexpectedly. */
+    const val RECONNECT_AFTER_DISCONNECT_DELAY_MS = 2_000L
+
+    /** Wait before rescanning after a wake knock, so the camera advertises its new state. */
+    const val KNOCK_RESCAN_DELAY_MS = 1_000L
+
     /** A background scan miss is logged on the first cycle, then once every this many cycles. */
     const val RETRY_LOG_EVERY = 6
 

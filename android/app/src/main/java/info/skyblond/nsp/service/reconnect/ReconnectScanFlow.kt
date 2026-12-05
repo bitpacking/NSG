@@ -94,6 +94,7 @@ class ReconnectScanFlow(
     private var lease: ScanLease? = null
 
     private var retryJob: Job? = null
+    private var restartJob: Job? = null
     private var pendingScanCamera: PairedCamera? = null
     private var pausedLogged = false
     private var sawCameraInWindow = false
@@ -110,8 +111,14 @@ class ReconnectScanFlow(
     /** True while a reconnect scan cycle is running. */
     val isScanning: Boolean get() = lease?.isActive == true
 
+    /** True while a scan restart scheduled after a link loss or knock is still waiting. */
+    val hasPendingRestart: Boolean get() = restartJob?.isActive == true
+
     /** Starts or replaces a scan cycle; stops any pending retry first. */
     fun start(camera: PairedCamera) {
+        // A deliberate start supersedes any restart still waiting out its delay.
+        restartJob?.cancel()
+        restartJob = null
         if (!host.isScanAllowed()) return
         if (shouldPauseForBattery()) {
             host.onBatteryPaused()
@@ -244,6 +251,8 @@ class ReconnectScanFlow(
         lease = null
         retryJob?.cancel()
         retryJob = null
+        restartJob?.cancel()
+        restartJob = null
         pendingScanCamera = null
     }
 
@@ -252,6 +261,22 @@ class ReconnectScanFlow(
         stop()
         pausedLogged = false
     }
+
+    /**
+     * Restarts the scan a moment after an unexpected link loss, so the camera can
+     * advertise its fresh address. Runs only while the session is still in Error.
+     */
+    fun startAfterDisconnect(camera: PairedCamera) =
+        scheduleRestart(ScanPolicy.RECONNECT_AFTER_DISCONNECT_DELAY_MS, camera) {
+            host.currentState() is ConnectionState.Error
+        }
+
+    /**
+     * Rescans a moment after a wake knock so the camera advertises its new state.
+     * No state guard: a duplicate disconnect during the delay must not strand the wake.
+     */
+    fun startAfterKnock(camera: PairedCamera) =
+        scheduleRestart(ScanPolicy.KNOCK_RESCAN_DELAY_MS, camera) { true }
 
     /** Cancels the adapter subscription; the controller calls this when it is disposed. */
     fun dispose() {
@@ -294,6 +319,7 @@ class ReconnectScanFlow(
         retryJob?.cancel()
         retryJob = scope.launch {
             delay(cycle.delayMs)
+            retryJob = null
             if (host.isScanAllowed() && isWaitingForCamera() && host.isCurrentCamera(camera)) {
                 start(camera)
             }
@@ -305,6 +331,7 @@ class ReconnectScanFlow(
         retryJob?.cancel()
         retryJob = scope.launch {
             delay(ScanPolicy.RETRY_DELAY_MS)
+            retryJob = null
             if (host.isScanAllowed() &&
                 host.isCurrentCamera(camera) &&
                 host.currentState() is ConnectionState.Error
@@ -322,7 +349,27 @@ class ReconnectScanFlow(
         retryJob?.cancel()
         retryJob = scope.launch {
             delay(ScanPolicy.BATTERY_RECHECK_MS)
+            retryJob = null
             if (host.isScanAllowed() && isWaitingForCamera() && host.isCurrentCamera(camera)) {
+                start(camera)
+            }
+        }
+    }
+
+    /**
+     * Starts a scan after [delayMs], replacing any restart already scheduled. The scan
+     * runs only if the session still wants it and [stillWaiting] holds at fire time.
+     */
+    private fun scheduleRestart(
+        delayMs: Long,
+        camera: PairedCamera,
+        stillWaiting: () -> Boolean,
+    ) {
+        restartJob?.cancel()
+        restartJob = scope.launch {
+            delay(delayMs)
+            restartJob = null
+            if (host.isScanAllowed() && host.isCurrentCamera(camera) && stillWaiting()) {
                 start(camera)
             }
         }

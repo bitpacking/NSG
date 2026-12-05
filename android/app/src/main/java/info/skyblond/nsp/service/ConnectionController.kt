@@ -90,7 +90,6 @@ class ConnectionController(
     private val reconnectScanFlow = ReconnectScanFlow(context, scope, scanController, settings, this)
 
     private var currentDevice: BluetoothDevice? = null
-    private var disconnectReconnectJob: Job? = null
     private var knockTimeoutJob: Job? = null
     private var batteryReadRequested = false
     private var cameraInfoLogged = false
@@ -346,10 +345,7 @@ class ConnectionController(
     override fun isPairingIntent(): Boolean = session.intent is ConnectIntent.PairNew
 
     override fun beginPairingSelection(cameraName: String?) {
-        disconnectReconnectJob?.cancel()
-        disconnectReconnectJob = null
-        knockTimeoutJob?.cancel()
-        knockTimeoutJob = null
+        stopReconnectScan()
         session.onKnockDisconnected()
         if (cameraName != null) _currentCameraName.value = cameraName
         session.beginPairing()
@@ -513,8 +509,6 @@ class ConnectionController(
             resetRetries = false,
         )
         scope.launch {
-            disconnectReconnectJob?.cancel()
-            disconnectReconnectJob = null
             knockTimeoutJob?.cancel()
             knockTimeoutJob = null
             _currentCameraName.value = camera.name
@@ -552,8 +546,6 @@ class ConnectionController(
         session.clearAdoptedDeviceId()
         scope.launch {
             Log.d(TAG, "connectToSavedCamera: ${camera.name} [${camera.address}]")
-            disconnectReconnectJob?.cancel()
-            disconnectReconnectJob = null
             knockTimeoutJob?.cancel()
             knockTimeoutJob = null
             _currentCameraName.value = camera.name
@@ -600,15 +592,8 @@ class ConnectionController(
      * off, out of range, radio glitch). Skipped when the user disconnected on purpose.
      */
     private fun scheduleReconnectAfterDisconnect(camera: PairedCamera) {
-        disconnectReconnectJob?.cancel()
         host.log(context.getString(R.string.log_camera_lost_reconnecting))
-        disconnectReconnectJob = scope.launch {
-            delay(RECONNECT_AFTER_DISCONNECT_DELAY_MS)
-            if (session.disconnectRequested) return@launch
-            if (session.savedCamera?.address != camera.address) return@launch
-            if (session.state !is ConnectionState.Error) return@launch
-            reconnectScanFlow.start(camera)
-        }
+        reconnectScanFlow.startAfterDisconnect(camera)
     }
 
     /**
@@ -617,7 +602,6 @@ class ConnectionController(
      * reconnect scan.
      */
     private fun recoverFromDeadLink(camera: PairedCamera) {
-        disconnectReconnectJob?.cancel()
         linkReady = false
         transport.disconnect()
         transport.close()
@@ -633,8 +617,6 @@ class ConnectionController(
     fun disconnect() {
         session.requestDisconnect()
         session.updateWake(WakeIntent.NONE)
-        disconnectReconnectJob?.cancel()
-        disconnectReconnectJob = null
         knockTimeoutJob?.cancel()
         knockTimeoutJob = null
         autoExtractFlow.cancel()
@@ -661,155 +643,178 @@ class ConnectionController(
     override fun onEvent(event: BleEvent) {
         scope.launch {
             when (event) {
-                is BleEvent.Connected -> {
-                    Log.d(TAG, "onEvent: Connected")
-                    if (session.intent is ConnectIntent.Reconnect) {
-                        session.onConnected()
-                    } else {
-                        session.showDiscovering()
-                    }
-                }
-                is BleEvent.ServicesDiscovered -> {
-                    Log.d(TAG, "onEvent: ServicesDiscovered")
-                    transport.prepare()
-                }
-                is BleEvent.SubscriptionsEnabled -> {
-                    Log.d(TAG, "onEvent: SubscriptionsEnabled")
-                    linkReady = true
-                    if (session.intent is ConnectIntent.Reconnect) {
-                        session.onSubscriptionsEnabled()
-                    } else {
-                        session.showPairing()
-                    }
-                    handshake.begin()
-                }
-
-                is BleEvent.MtuChanged -> {
-                    Log.d(TAG, "onEvent: MtuChanged mtu=${event.mtu}")
-                    if (isNewPairing()) host.log(context.getString(R.string.log_mtu_set, event.mtu))
-                }
-                is BleEvent.BatteryLevel -> {
-                    Log.d(TAG, "onEvent: BatteryLevel ${event.percent}%")
-                    host.log(context.getString(R.string.log_battery_level, event.percent))
-                    host.onCameraBattery(event.percent)
-                }
-                is BleEvent.CharacteristicValue -> {
-                    Log.d(
-                        TAG,
-                        "onEvent: CharacteristicValue ${event.uuid} (${event.value.size} bytes)"
-                    )
-                    logCameraInfo(event.uuid, event.value)
-                }
-                is BleEvent.PairIndication -> {
-                    Log.d(TAG, "onEvent: PairIndication ${event.data.size} bytes")
-                    handshake.onPairIndication(event.data)
-                }
-                is BleEvent.Not1Notification -> {
-                    Log.d(TAG, "onEvent: Not1Notification ${event.data.size} bytes")
-                    handshake.onNot1Notification(event.data)
-                }
-                is BleEvent.WriteDone -> {
-                    Log.d(TAG, "onEvent: WriteDone uuid=${event.uuid} status=${event.status}")
-                    handleWriteDone(event.uuid, event.status)
-                }
-                is BleEvent.Disconnected -> {
-                    Log.d(TAG, "onEvent: Disconnected")
-                    linkReady = false
-                    if (bonding.isAwaitingBond) {
-                        Log.d(TAG, "Disconnected while waiting for classic bond - keeping state")
-                    } else if (hasManagedScan()) {
-                        Log.d(TAG, "Disconnected while a managed scan is in flight - keeping state")
-                    } else if (session.isKnocking) {
-                        // The wake link was dropped on purpose; rescan shortly so the
-                        // camera advertises its fresh address and new sleep state.
-                        Log.d(TAG, "Knock link closed; rescanning to complete the wake")
-                        transport.close()
-                        currentDevice = null
-                        session.onKnockDisconnected()
-                        scheduleKnockRescan()
-                    } else {
-                        if (session.intent is ConnectIntent.Reconnect) {
-                            session.onDisconnected()
-                        }
-                        session.showError(context.getString(R.string.error_camera_disconnected))
-                        val camera = session.savedCamera
-                        if (!session.disconnectRequested && camera != null &&
-                            !autoExtractFlow.isActive && disconnectReconnectJob?.isActive != true
-                        ) {
-                            scheduleReconnectAfterDisconnect(camera)
-                        }
-                    }
-                    host.onSessionDisconnected()
-                }
-                is BleEvent.Error -> {
-                    Log.e(TAG, "onEvent: Error ${event.message}")
-                    if (bonding.isAwaitingBond) {
-                        Log.d(TAG, "Ignoring BLE error while waiting for classic bond: ${event.message}")
-                    } else if (session.isKnocking) {
-                        // A knock link is expected to be dropped by the camera; the
-                        // disconnect path decides what happens next.
-                        Log.d(TAG, "Ignoring BLE error during a wake knock: ${event.message}")
-                    } else {
-                        val camera = session.savedCamera
-                        val previous = session.state
-                        val wasEstablished = previous is ConnectionState.Ready ||
-                            previous is ConnectionState.Busy
-                        val canRetry = camera != null && !session.disconnectRequested &&
-                            !autoExtractFlow.isActive && session.intent is ConnectIntent.Reconnect
-                        val action = if (session.intent is ConnectIntent.Reconnect) {
-                            session.onGattError(
-                                status = gattStatusOf(event.message),
-                                wasEstablished = wasEstablished && canRetry,
-                                canAdoptBroadcastId =
-                                    event.message.contains("Connection state change") && camera != null
-                            )
-                        } else {
-                            ErrorAction.REPORT
-                        }
-                        when {
-                            action == ErrorAction.ADOPT_BROADCAST_ID -> {
-                                // The camera rejected the connection because it expects a
-                                // different device ID (status 133, e.g. SnapBridge's). Rescan:
-                                // the camera advertises the ID it expects, and we adopt it.
-                                host.log(
-                                    context.getString(
-                                        R.string.log_connection_rejected_rescan,
-                                        session.retriesUsed
-                                    )
-                                )
-                                camera?.let { reconnectScanFlow.start(it) }
-                            }
-                            action == ErrorAction.RECOVER_DEAD_LINK && canRetry -> {
-                                // An established session died on an ordinary BLE error.
-                                // Start the reconnect scan ourselves, since a half-dead
-                                // link may never deliver a Disconnected event.
-                                recoverFromDeadLink(camera!!)
-                            }
-                            action == ErrorAction.RETRY_NOW && canRetry -> {
-                                // A user-initiated wake must not wait out the normal
-                                // disconnect delay; spend its window connecting.
-                                session.showError(context.getString(R.string.error_ble_generic, event.message))
-                                host.log(context.getString(R.string.log_connection_dropped_waking))
-                                if (!reconnectScanFlow.isScanning) reconnectScanFlow.start(camera!!)
-                            }
-                            action == ErrorAction.RETRY_AFTER_DELAY && canRetry -> {
-                                // The camera drops the first link while waking from deep
-                                // sleep or while going back to sleep; keep retrying.
-                                session.showError(context.getString(R.string.error_ble_generic, event.message))
-                                host.log(context.getString(R.string.log_connection_dropped_waking))
-                                scheduleReconnectAfterDisconnect(camera!!)
-                            }
-                            else -> {
-                                session.showError(context.getString(R.string.error_ble_generic, event.message))
-                                host.log(context.getString(R.string.log_bluetooth_error, event.message))
-                                if (event.message.contains("Connection state change")) {
-                                    host.log(context.getString(R.string.log_cannot_connect_hint))
-                                }
-                            }
-                        }
-                    }
-                }
+                is BleEvent.Connected -> handleConnected()
+                is BleEvent.ServicesDiscovered -> handleServicesDiscovered()
+                is BleEvent.SubscriptionsEnabled -> handleSubscriptionsEnabled()
+                is BleEvent.MtuChanged -> handleMtuChanged(event.mtu)
+                is BleEvent.BatteryLevel -> handleBatteryLevel(event.percent)
+                is BleEvent.CharacteristicValue -> handleCharacteristicValue(event.uuid, event.value)
+                is BleEvent.PairIndication -> handlePairIndication(event.data)
+                is BleEvent.Not1Notification -> handleNot1Notification(event.data)
+                is BleEvent.WriteDone -> handleWriteDone(event.uuid, event.status)
+                is BleEvent.Disconnected -> handleDisconnected()
+                is BleEvent.Error -> handleBleError(event.message)
             }
+        }
+    }
+
+    private fun handleConnected() {
+        Log.d(TAG, "onEvent: Connected")
+        if (session.intent is ConnectIntent.Reconnect) {
+            session.onConnected()
+        } else {
+            session.showDiscovering()
+        }
+    }
+
+    private fun handleServicesDiscovered() {
+        Log.d(TAG, "onEvent: ServicesDiscovered")
+        transport.prepare()
+    }
+
+    private fun handleSubscriptionsEnabled() {
+        Log.d(TAG, "onEvent: SubscriptionsEnabled")
+        linkReady = true
+        if (session.intent is ConnectIntent.Reconnect) {
+            session.onSubscriptionsEnabled()
+        } else {
+            session.showPairing()
+        }
+        handshake.begin()
+    }
+
+    private fun handleMtuChanged(mtu: Int) {
+        Log.d(TAG, "onEvent: MtuChanged mtu=$mtu")
+        if (isNewPairing()) host.log(context.getString(R.string.log_mtu_set, mtu))
+    }
+
+    private fun handleBatteryLevel(percent: Int) {
+        Log.d(TAG, "onEvent: BatteryLevel $percent%")
+        host.log(context.getString(R.string.log_battery_level, percent))
+        host.onCameraBattery(percent)
+    }
+
+    private fun handleCharacteristicValue(uuid: java.util.UUID, value: ByteArray) {
+        Log.d(TAG, "onEvent: CharacteristicValue $uuid (${value.size} bytes)")
+        logCameraInfo(uuid, value)
+    }
+
+    private fun handlePairIndication(data: ByteArray) {
+        Log.d(TAG, "onEvent: PairIndication ${data.size} bytes")
+        handshake.onPairIndication(data)
+    }
+
+    private fun handleNot1Notification(data: ByteArray) {
+        Log.d(TAG, "onEvent: Not1Notification ${data.size} bytes")
+        handshake.onNot1Notification(data)
+    }
+
+    private fun handleDisconnected() {
+        Log.d(TAG, "onEvent: Disconnected")
+        linkReady = false
+        if (bonding.isAwaitingBond) {
+            Log.d(TAG, "Disconnected while waiting for classic bond - keeping state")
+        } else if (hasManagedScan()) {
+            Log.d(TAG, "Disconnected while a managed scan is in flight - keeping state")
+        } else if (session.isKnocking) {
+            // The wake link was dropped on purpose; rescan shortly so the
+            // camera advertises its fresh address and new sleep state.
+            Log.d(TAG, "Knock link closed; rescanning to complete the wake")
+            knockTimeoutJob?.cancel()
+            knockTimeoutJob = null
+            transport.close()
+            currentDevice = null
+            session.onKnockDisconnected()
+            val camera = session.savedCamera
+            if (camera != null) reconnectScanFlow.startAfterKnock(camera)
+        } else {
+            if (session.intent is ConnectIntent.Reconnect) {
+                session.onDisconnected()
+            }
+            session.showError(context.getString(R.string.error_camera_disconnected))
+            val camera = session.savedCamera
+            if (!session.disconnectRequested && camera != null &&
+                !autoExtractFlow.isActive && !reconnectScanFlow.hasPendingRestart
+            ) {
+                scheduleReconnectAfterDisconnect(camera)
+            }
+        }
+        host.onSessionDisconnected()
+    }
+
+    private fun handleBleError(message: String) {
+        Log.e(TAG, "onEvent: Error $message")
+        if (bonding.isAwaitingBond) {
+            Log.d(TAG, "Ignoring BLE error while waiting for classic bond: $message")
+            return
+        }
+        if (session.isKnocking) {
+            // A knock link is expected to be dropped by the camera; the
+            // disconnect path decides what happens next.
+            Log.d(TAG, "Ignoring BLE error during a wake knock: $message")
+            return
+        }
+        if (session.intent is ConnectIntent.Reconnect) {
+            handleReconnectGattError(message)
+        } else {
+            reportBleError(message)
+        }
+    }
+
+    private fun handleReconnectGattError(message: String) {
+        val camera = session.savedCamera
+        val previous = session.state
+        val wasEstablished = previous is ConnectionState.Ready ||
+            previous is ConnectionState.Busy
+        val canRetry = camera != null && !session.disconnectRequested &&
+            !autoExtractFlow.isActive
+        val action = session.onGattError(
+            status = gattStatusOf(message),
+            wasEstablished = wasEstablished && canRetry,
+            canAdoptBroadcastId = message.contains("Connection state change") && camera != null
+        )
+        when {
+            action == ErrorAction.ADOPT_BROADCAST_ID -> {
+                // The camera rejected the connection because it expects a
+                // different device ID (status 133, e.g. SnapBridge's). Rescan:
+                // the camera advertises the ID it expects, and we adopt it.
+                host.log(
+                    context.getString(
+                        R.string.log_connection_rejected_rescan,
+                        session.retriesUsed
+                    )
+                )
+                camera?.let { reconnectScanFlow.start(it) }
+            }
+            action == ErrorAction.RECOVER_DEAD_LINK && canRetry -> {
+                // An established session died on an ordinary BLE error.
+                // Start the reconnect scan ourselves, since a half-dead
+                // link may never deliver a Disconnected event.
+                recoverFromDeadLink(camera!!)
+            }
+            action == ErrorAction.RETRY_NOW && canRetry -> {
+                // A user-initiated wake must not wait out the normal
+                // disconnect delay; spend its window connecting.
+                session.showError(context.getString(R.string.error_ble_generic, message))
+                host.log(context.getString(R.string.log_connection_dropped_waking))
+                if (!reconnectScanFlow.isScanning) reconnectScanFlow.start(camera!!)
+            }
+            action == ErrorAction.RETRY_AFTER_DELAY && canRetry -> {
+                // The camera drops the first link while waking from deep
+                // sleep or while going back to sleep; keep retrying.
+                session.showError(context.getString(R.string.error_ble_generic, message))
+                host.log(context.getString(R.string.log_connection_dropped_waking))
+                scheduleReconnectAfterDisconnect(camera!!)
+            }
+            else -> reportBleError(message)
+        }
+    }
+
+    private fun reportBleError(message: String) {
+        session.showError(context.getString(R.string.error_ble_generic, message))
+        host.log(context.getString(R.string.log_bluetooth_error, message))
+        if (message.contains("Connection state change")) {
+            host.log(context.getString(R.string.log_cannot_connect_hint))
         }
     }
 
@@ -850,25 +855,13 @@ class ConnectionController(
             delay(KNOCK_TIMEOUT_MS)
             if (!session.isKnocking || session.intent !is ConnectIntent.Reconnect) return@launch
             Log.w(TAG, "Knock link did not close in time; rescanning")
+            // This coroutine is the timeout itself; clear it without cancelling.
+            knockTimeoutJob = null
             transport.close()
             currentDevice = null
             session.onKnockDisconnected()
-            scheduleKnockRescan()
-        }
-    }
-
-    /** Rescans a short moment after a knock so the camera can advertise its new state. */
-    private fun scheduleKnockRescan() {
-        knockTimeoutJob?.cancel()
-        knockTimeoutJob = null
-        val camera = session.savedCamera ?: return
-        disconnectReconnectJob?.cancel()
-        disconnectReconnectJob = scope.launch {
-            delay(KNOCK_RESCAN_DELAY_MS)
-            if (session.disconnectRequested) return@launch
-            if (session.intent !is ConnectIntent.Reconnect) return@launch
-            if (session.savedCamera?.address != camera.address) return@launch
-            reconnectScanFlow.start(camera)
+            val camera = session.savedCamera
+            if (camera != null) reconnectScanFlow.startAfterKnock(camera)
         }
     }
 
@@ -997,8 +990,6 @@ class ConnectionController(
         reconnectScanFlow.isScanning || autoExtractFlow.isScanning
 
     private companion object {
-        const val RECONNECT_AFTER_DISCONNECT_DELAY_MS = 2_000L
         const val KNOCK_TIMEOUT_MS = 2_000L
-        const val KNOCK_RESCAN_DELAY_MS = 1_000L
     }
 }
