@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.location.Location
-import android.location.LocationListener
 import android.location.LocationManager
 import android.media.AudioManager
 import android.net.Uri
@@ -17,9 +16,7 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Binder
 import android.os.Build
-import android.os.Bundle
 import android.os.IBinder
-import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import info.skyblond.nsp.ble.GeoPayloadGenerator
@@ -37,7 +34,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
-import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -53,10 +49,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "CameraConnectionService"
 
@@ -77,6 +71,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
 
     private lateinit var settingsRepository: SettingsRepository
     private lateinit var connectionController: ConnectionController
+    private lateinit var locationSource: LocationSource
 
     private var keepAliveJob: Job? = null
     private var geoTimeoutJob: Job? = null
@@ -134,6 +129,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
             _gpsState.update { it.copy(lastSentTime = lastSent) }
         }
         connectionController = ConnectionController(this, serviceScope, settingsRepository, this)
+        locationSource = LocationSource(this, ::logEvent)
         connectionController.registerReceivers()
         _defaultCameraName.value = settingsRepository.defaultConnectCameraName()
         refreshSavedCameras()
@@ -531,97 +527,23 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         }
     }
 
-    @SuppressLint("MissingPermission")
-    private fun latestLastKnownLocation(lm: LocationManager, providers: List<String>): Location? =
-        providers.mapNotNull { provider ->
-            try {
-                lm.getLastKnownLocation(provider)
-            } catch (_: Exception) {
-                null
-            }
-        }.maxByOrNull { it.time }
-
     /**
-     * Requests a single fresh fix from the first provider that answers. The
-     * caller decides what to do with it; no listener stays registered.
+     * Projects a fix request onto [GpsState]: show the cached position first when
+     * nothing is displayed yet, track the in-flight flag, then apply the result.
      */
-    private suspend fun fetchLocation(timeoutMs: Long): Location? {
-        if (!hasLocationPermission()) {
-            logEvent(getString(R.string.log_missing_location_permission))
-            return null
+    private suspend fun fetchLocation(timeoutMs: Long): Location? = locationMutex.withLock {
+        // Show the cached position immediately, with its real age, while the fresh fix is pending.
+        if (!_gpsState.value.hasFix) {
+            locationSource.lastKnownFix()?.let(::updateFixState)
         }
-        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-        val providers = listOfNotNull(
-            LocationManager.GPS_PROVIDER.takeIf { lm.getProvider(it) != null },
-            LocationManager.NETWORK_PROVIDER.takeIf { lm.getProvider(it) != null }
-        )
-        if (providers.isEmpty()) {
-            logEvent(getString(R.string.log_no_location_source))
-            return null
-        }
-        return locationMutex.withLock {
-            // Show the cached position immediately, with its real age, while the fresh fix is pending.
-            if (!_gpsState.value.hasFix) {
-                latestLastKnownLocation(lm, providers)?.let(::updateFixState)
-            }
-            _gpsState.update { it.copy(locating = true) }
-            val location = try {
-                awaitSingleLocation(lm, providers, timeoutMs)
-            } finally {
-                _gpsState.update { it.copy(locating = false) }
-            }
-            location?.let(::updateFixState)
-            location
-        }
-    }
-
-    @SuppressLint("MissingPermission")
-    @Suppress("DEPRECATION")
-    private suspend fun awaitSingleLocation(
-        lm: LocationManager,
-        providers: List<String>,
-        timeoutMs: Long
-    ): Location? {
-        var listener: LocationListener? = null
-        return try {
-            withTimeoutOrNull(timeoutMs) {
-                suspendCancellableCoroutine { continuation ->
-                    val singleListener = object : LocationListener {
-                        override fun onLocationChanged(location: Location) {
-                            if (continuation.isActive) continuation.resume(location)
-                        }
-
-                        // These are default methods at compile time but still abstract on
-                        // older platforms, where the framework calls them anyway.
-                        @Suppress("DEPRECATION")
-                        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) {}
-                        override fun onProviderEnabled(provider: String) {}
-                        override fun onProviderDisabled(provider: String) {}
-                    }
-                    listener = singleListener
-                    continuation.invokeOnCancellation {
-                        try {
-                            lm.removeUpdates(singleListener)
-                        } catch (_: Exception) {
-                        }
-                    }
-                    providers.forEach { provider ->
-                        try {
-                            // Deprecated on API 30+, but supported on every API level we target.
-                            lm.requestSingleUpdate(provider, singleListener, Looper.getMainLooper())
-                        } catch (_: Exception) {
-                        }
-                    }
-                }
-            }
+        _gpsState.update { it.copy(locating = true) }
+        val location = try {
+            locationSource.fetchFix(timeoutMs)
         } finally {
-            listener?.let {
-                try {
-                    lm.removeUpdates(it)
-                } catch (_: Exception) {
-                }
-            }
+            _gpsState.update { it.copy(locating = false) }
         }
+        location?.let(::updateFixState)
+        location
     }
 
     private fun sendGeo(location: Location, reason: SendReason): Boolean {
@@ -791,7 +713,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
             return
         }
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        if (hasLocationPermission()) {
+        if (locationSource.hasPermission) {
             type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
         }
         try {
@@ -809,13 +731,6 @@ class CameraConnectionService : Service(), ConnectionController.Host {
                 stopSelf()
             }
         }
-    }
-
-    private fun hasLocationPermission(): Boolean {
-        val fine = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-        val coarse = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION)
-        return fine == PackageManager.PERMISSION_GRANTED ||
-            coarse == PackageManager.PERMISSION_GRANTED
     }
 
     // -------------------------------------------------------------------------
