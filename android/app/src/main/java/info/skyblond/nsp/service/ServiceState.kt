@@ -55,3 +55,10 @@ data class LogEntry(
     val timestamp: Long,
     val message: String
 )
+
+sealed class TimeSyncEvent {
+    data object Started : TimeSyncEvent()
+    data object Succeeded : TimeSyncEvent()
+    data class Rejected(val status: Int) : TimeSyncEvent()
+    data object Failed : TimeSyncEvent()
+}

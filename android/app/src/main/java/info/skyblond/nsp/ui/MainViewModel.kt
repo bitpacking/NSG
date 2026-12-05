@@ -16,13 +16,20 @@ import info.skyblond.nsp.service.CameraConnectionService
 import info.skyblond.nsp.service.GpsState
 import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.LogEntry
+import info.skyblond.nsp.service.TimeSyncEvent
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+private const val TIME_SYNC_HINT_DURATION_MS = 2_500L
+
+enum class TimeSyncHint { Running, Succeeded, Failed }
 
 @SuppressLint("StaticFieldLeak")
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -31,6 +38,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(UiState())
     val uiState: StateFlow<UiState> = _uiState.asStateFlow()
+
+    private var timeSyncHintJob: Job? = null
 
     private var startedService = false
     private var bound = false
@@ -121,6 +130,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .onEach { entries -> _uiState.update { it.copy(lastEvents = entries) } }
             .launchIn(viewModelScope)
             .also { serviceJobs.add(it) }
+
+        svc.timeSyncEvents
+            .onEach { event -> onTimeSyncEvent(event) }
+            .launchIn(viewModelScope)
+            .also { serviceJobs.add(it) }
+    }
+
+    private fun onTimeSyncEvent(event: TimeSyncEvent) {
+        timeSyncHintJob?.cancel()
+        val hint = when (event) {
+            TimeSyncEvent.Started -> TimeSyncHint.Running
+            TimeSyncEvent.Succeeded -> TimeSyncHint.Succeeded
+            TimeSyncEvent.Failed -> TimeSyncHint.Failed
+            is TimeSyncEvent.Rejected -> TimeSyncHint.Failed
+        }
+        _uiState.update { it.copy(timeSyncHint = hint) }
+        if (hint == TimeSyncHint.Running) return
+        timeSyncHintJob = viewModelScope.launch {
+            delay(TIME_SYNC_HINT_DURATION_MS)
+            _uiState.update { it.copy(timeSyncHint = null) }
+        }
     }
 
     fun onPairClicked() {
@@ -210,6 +240,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val showSavedDialog: Boolean = false,
         val defaultCameraName: String? = null,
         val lastEvents: List<LogEntry> = emptyList(),
-        val gpsState: GpsState = GpsState()
+        val gpsState: GpsState = GpsState(),
+        val timeSyncHint: TimeSyncHint? = null
     )
 }

@@ -44,8 +44,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -103,6 +106,9 @@ class CameraConnectionService : Service(), ConnectionController.Host {
 
     private val _events = MutableStateFlow<List<LogEntry>>(emptyList())
     val events: StateFlow<List<LogEntry>> = _events.asStateFlow()
+
+    private val _timeSyncEvents = MutableSharedFlow<TimeSyncEvent>(extraBufferCapacity = 4)
+    val timeSyncEvents: SharedFlow<TimeSyncEvent> = _timeSyncEvents.asSharedFlow()
 
     private val _gpsState = MutableStateFlow(GpsState())
     val gpsState: StateFlow<GpsState> = _gpsState.asStateFlow()
@@ -411,11 +417,21 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         if (timeSyncJob?.isActive == true) return
         timeSyncJob = serviceScope.launch {
             logEvent(getString(R.string.log_time_sync_started))
+            _timeSyncEvents.emit(TimeSyncEvent.Started)
             val payload = TimePayloadGenerator.build(Instant.now(), ZoneId.systemDefault())
             when (val status = connectionController.writeTime(payload)) {
-                null -> logEvent(getString(R.string.log_time_sync_failed))
-                BluetoothGatt.GATT_SUCCESS -> logEvent(getString(R.string.log_time_sync_success))
-                else -> logEvent(getString(R.string.log_time_sync_rejected, status))
+                null -> {
+                    logEvent(getString(R.string.log_time_sync_failed))
+                    _timeSyncEvents.emit(TimeSyncEvent.Failed)
+                }
+                BluetoothGatt.GATT_SUCCESS -> {
+                    logEvent(getString(R.string.log_time_sync_success))
+                    _timeSyncEvents.emit(TimeSyncEvent.Succeeded)
+                }
+                else -> {
+                    logEvent(getString(R.string.log_time_sync_rejected, status))
+                    _timeSyncEvents.emit(TimeSyncEvent.Rejected(status))
+                }
             }
         }
     }

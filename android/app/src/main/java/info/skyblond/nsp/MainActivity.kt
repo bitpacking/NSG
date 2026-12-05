@@ -91,6 +91,7 @@ import info.skyblond.nsp.ui.MainViewModel
 import info.skyblond.nsp.ui.PermissionHandler
 import info.skyblond.nsp.ui.RequiredPermissions
 import info.skyblond.nsp.ui.SavedCameraDialog
+import info.skyblond.nsp.ui.TimeSyncHint
 import info.skyblond.nsp.ui.UNKNOWN_VALUE
 import info.skyblond.nsp.ui.fixAgeText
 import info.skyblond.nsp.ui.formatAccuracy
@@ -387,6 +388,7 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
         CameraCard(
             cameraName = uiState.currentCameraName,
             connectionState = uiState.connectionState,
+            timeSyncHint = uiState.timeSyncHint,
             onSelectCamera = { viewModel.onConnectClicked() },
             onOpenLogs = { showLogsPage = true },
             modifier = modifier
@@ -512,6 +514,7 @@ private fun SectionHeader(text: String) {
 private fun CameraCard(
     cameraName: String?,
     connectionState: ConnectionState,
+    timeSyncHint: TimeSyncHint?,
     onSelectCamera: () -> Unit,
     onOpenLogs: () -> Unit,
     modifier: Modifier = Modifier
@@ -562,22 +565,46 @@ private fun CameraCard(
                     .padding(horizontal = 20.dp, vertical = 20.dp),
                 contentAlignment = Alignment.CenterEnd
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(10.dp)
-                            .background(statusColor, CircleShape)
-                    )
-                    Text(
-                        text = connectionState.label(context),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = statusColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .background(statusColor, CircleShape)
+                        )
+                        Text(
+                            text = connectionState.label(context),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = statusColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (timeSyncHint != null) {
+                        Text(
+                            text = stringResource(
+                                when (timeSyncHint) {
+                                    TimeSyncHint.Running -> R.string.log_time_sync_started
+                                    TimeSyncHint.Succeeded -> R.string.log_time_sync_success
+                                    TimeSyncHint.Failed -> R.string.log_time_sync_failed
+                                }
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = when (timeSyncHint) {
+                                TimeSyncHint.Running -> MaterialTheme.colorScheme.onSurfaceVariant
+                                TimeSyncHint.Succeeded -> successColor()
+                                TimeSyncHint.Failed -> MaterialTheme.colorScheme.error
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
