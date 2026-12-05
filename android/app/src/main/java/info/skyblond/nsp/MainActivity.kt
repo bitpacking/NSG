@@ -131,11 +131,21 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             NikonSmartGPSTheme {
+                var permissionsGranted by remember {
+                    mutableStateOf(RequiredPermissions.runtimeGranted(this@MainActivity))
+                }
                 PermissionHandler(
-                    onPermissionsGranted = { viewModel.startAndBindService() }
+                    onPermissionsGranted = {
+                        permissionsGranted = true
+                        viewModel.startAndBindService()
+                    }
                 ) {
                     BluetoothEnableGate {
-                        MainScreen(viewModel = viewModel, onExit = ::exitApp)
+                        MainScreen(
+                            viewModel = viewModel,
+                            onExit = ::exitApp,
+                            permissionsGranted = permissionsGranted
+                        )
                     }
                 }
                 if (showBackgroundLocationPrompt) {
@@ -202,7 +212,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
+private fun MainScreen(
+    viewModel: MainViewModel,
+    onExit: () -> Unit,
+    permissionsGranted: Boolean
+) {
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val settingsRepo = remember { SettingsRepository(context) }
@@ -280,7 +294,10 @@ private fun MainScreen(viewModel: MainViewModel, onExit: () -> Unit) {
     }
 
     // Check the battery-optimization exemption on startup and request it if missing.
-    LaunchedEffect(Unit) {
+    // Wait for the permissions: launching system settings over the permission dialog
+    // would dismiss it before the user answers.
+    LaunchedEffect(permissionsGranted) {
+        if (!permissionsGranted) return@LaunchedEffect
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
             val intent = Intent(

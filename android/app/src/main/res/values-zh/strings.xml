@@ -29,7 +29,7 @@
     <string name="state_error_prefix">"错误: "</string>
 
     <!-- Permissions / Bluetooth gate -->
-    <string name="permission_rationale">本应用需要蓝牙和定位权限，用于扫描并连接尼康相机。</string>
+    <string name="permission_rationale">本应用需要蓝牙、定位和通知权限，用于扫描并连接尼康相机。</string>
     <string name="permission_grant">授予权限</string>
     <string name="permission_background_title">后台定位</string>
     <string name="permission_background_rationale">在快捷开关启动时，为了能获取到定位信息，需要将定位权限设置为“始终允许”。</string>

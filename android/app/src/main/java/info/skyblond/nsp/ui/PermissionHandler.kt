@@ -1,6 +1,7 @@
 package info.skyblond.nsp.ui
 
 import android.Manifest
+import android.app.Activity
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
@@ -13,15 +14,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,12 +24,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import info.skyblond.nsp.R
 
@@ -67,6 +56,21 @@ object RequiredPermissions {
         }
     }
 
+    /**
+     * True when a missing permission can no longer be requested from the system dialog.
+     * Android stops prompting after the user denies twice (or picks "don't ask again"),
+     * after which [shouldShowRequestPermissionRationale] stays false. Only meaningful
+     * after a request actually returned a denial: before the first request it is false
+     * for every missing permission.
+     */
+    fun deniedForGood(context: Context): Boolean {
+        val activity = context as? Activity ?: return false
+        return runtime.any {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED &&
+                !activity.shouldShowRequestPermissionRationale(it)
+        }
+    }
+
     /** "Allow all the time" exists (and is needed for background fixes) on Android 10+. */
     fun backgroundLocationRequired(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -82,33 +86,75 @@ object RequiredPermissions {
 
 @Composable
 fun PermissionHandler(
-    modifier: Modifier = Modifier,
     onPermissionsGranted: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     var granted by remember { mutableStateOf(RequiredPermissions.runtimeGranted(context)) }
-    val launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        granted = result.values.all { it }
-        if (granted) {
+    var permanentlyDenied by remember { mutableStateOf(false) }
+
+    fun applyGranted(value: Boolean) {
+        granted = value
+        if (value) {
+            permanentlyDenied = false
             onPermissionsGranted?.invoke()
+        } else {
+            permanentlyDenied = RequiredPermissions.deniedForGood(context)
         }
+    }
+
+    val requestLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        applyGranted(RequiredPermissions.runtimeGranted(context))
+    }
+    // A permission the user denied for good cannot be requested from the system
+    // dialog again, so the grant button would silently do nothing. Offer the app
+    // settings page as the fallback and re-check once the user comes back.
+    val settingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        applyGranted(RequiredPermissions.runtimeGranted(context))
     }
 
     LaunchedEffect(Unit) {
         if (!granted) {
-            launcher.launch(RequiredPermissions.runtime)
+            requestLauncher.launch(RequiredPermissions.runtime)
         }
     }
 
-    if (granted) {
-        content()
-    } else {
-        PermissionRationale(
-            modifier = modifier,
-            onRequest = { launcher.launch(RequiredPermissions.runtime) }
+    content()
+    if (!granted) {
+        AlertDialog(
+            onDismissRequest = {},
+            text = { Text(stringResource(R.string.permission_rationale)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (permanentlyDenied) {
+                        settingsLauncher.launch(appDetailsSettingsIntent(context))
+                    } else {
+                        requestLauncher.launch(RequiredPermissions.runtime)
+                    }
+                }) {
+                    Text(
+                        stringResource(
+                            if (permanentlyDenied) R.string.permission_open_settings
+                            else R.string.permission_grant
+                        )
+                    )
+                }
+            },
+            dismissButton = if (permanentlyDenied) {
+                null
+            } else {
+                {
+                    TextButton(onClick = {
+                        settingsLauncher.launch(appDetailsSettingsIntent(context))
+                    }) {
+                        Text(stringResource(R.string.permission_open_settings))
+                    }
+                }
+            }
         )
     }
 }
@@ -198,29 +244,5 @@ fun BluetoothEnableGate(
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun PermissionRationale(
-    modifier: Modifier = Modifier,
-    onRequest: () -> Unit
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            text = stringResource(R.string.permission_rationale),
-            style = MaterialTheme.typography.bodyLarge,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = onRequest) {
-            Text(stringResource(R.string.permission_grant))
-        }
     }
 }

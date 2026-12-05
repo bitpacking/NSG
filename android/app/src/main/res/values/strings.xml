@@ -31,7 +31,7 @@
     <string name="state_error_prefix">"Error: "</string>
 
     <!-- Permissions / Bluetooth gate -->
-    <string name="permission_rationale">This app needs Bluetooth and location permissions to scan for and connect to your Nikon camera.</string>
+    <string name="permission_rationale">This app needs Bluetooth, location, and notification permissions to scan for and connect to your Nikon camera.</string>
     <string name="permission_grant">Grant permissions</string>
     <string name="permission_background_title">Background location</string>
     <string name="permission_background_rationale">When started from the quick settings tile, location access must be set to \"Allow all the time\" to fetch a fix.</string>
