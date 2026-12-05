@@ -182,6 +182,7 @@
     <string name="log_autoextract_no_advertisement">自动提取：30 秒内未找到相机广播</string>
     <string name="log_autoextract_missing_bt_permission">自动提取：缺少蓝牙权限</string>
     <string name="error_missing_bt_permission">缺少蓝牙权限</string>
+    <string name="error_bluetooth_disabled">蓝牙已关闭</string>
     <string name="log_autoextract_scan_start_failed">自动提取：扫描启动失败 %1$s</string>
     <string name="log_snapbridge_not_found_install_first">未检测到 SnapBridge（%1$s），无法自动提取设备标识，请先安装 SnapBridge</string>
     <string name="log_camera_advertises_id_solving">相机广播设备ID=0x%1$08X，反解候选种子...</string>
@@ -193,6 +194,8 @@
     <string name="log_all_candidates_rejected">所有候选均被相机拒绝，未能提取设备标识</string>
     <string name="log_testing_candidate">测试候选 %1$s（种子时间 %2$s）</string>
     <string name="log_scanning_saved_camera">正在扫描已保存的相机...</string>
+    <string name="log_bluetooth_enabled_rescan">蓝牙已开启，恢复相机扫描</string>
+    <string name="log_waiting_for_bluetooth">蓝牙已关闭，等待开启</string>
     <string name="log_camera_found_expects_id">检测到相机广播：期望设备ID=0x%1$08X（%2$s，RSSI=%3$d）</string>
     <string name="log_device_id_mismatch_adopt">设备ID不匹配（已保存0x%1$08X，相机期望0x%2$08X），自动采用相机ID，无需删除配对记录</string>
     <string name="log_mtu_set">MTU 已调整到 %1$d</string>

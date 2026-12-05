@@ -185,6 +185,7 @@
     <string name="log_autoextract_no_advertisement">Auto-extract: no camera advertisement within 30s</string>
     <string name="log_autoextract_missing_bt_permission">Auto-extract: missing Bluetooth permission</string>
     <string name="error_missing_bt_permission">Missing Bluetooth permission</string>
+    <string name="error_bluetooth_disabled">Bluetooth is off</string>
     <string name="log_autoextract_scan_start_failed">Auto-extract: failed to start scan %1$s</string>
     <string name="log_snapbridge_not_found_install_first">SnapBridge (%1$s) not found; install it first to auto-extract the device ID</string>
     <string name="log_camera_advertises_id_solving">Camera advertises device ID=0x%1$08X. Solving candidate seeds...</string>
@@ -196,6 +197,8 @@
     <string name="log_all_candidates_rejected">All candidates rejected by the camera; extraction failed</string>
     <string name="log_testing_candidate">Testing candidate %1$s (seed time %2$s)</string>
     <string name="log_scanning_saved_camera">Scanning for the saved camera...</string>
+    <string name="log_bluetooth_enabled_rescan">Bluetooth enabled, resuming the camera scan</string>
+    <string name="log_waiting_for_bluetooth">Bluetooth is off, waiting for it to be enabled</string>
     <string name="log_camera_found_expects_id">Camera found: expects device ID=0x%1$08X (%2$s, RSSI=%3$d)</string>
     <string name="log_device_id_mismatch_adopt">Device ID mismatch (saved 0x%1$08X, camera expects 0x%2$08X); adopting the camera ID, no need to delete pairings</string>
     <string name="log_mtu_set">MTU set to %1$d</string>

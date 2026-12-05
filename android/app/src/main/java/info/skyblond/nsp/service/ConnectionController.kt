@@ -37,6 +37,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -93,6 +95,8 @@ class ConnectionController(
     private var controllerName: String = BleHelpers.DEFAULT_CONTROLLER_NAME
     private var intent: ConnectIntent = ConnectIntent.PairNew
     private var reconnectScanCallback: ScanCallback? = null
+    private var pendingScanCamera: PairedCamera? = null
+    private var adapterStateJob: Job? = null
     private var reconnectScanTimeoutJob: Job? = null
     private var reconnectScanRetryJob: Job? = null
     private var reconnectScanPausedLogged = false
@@ -117,9 +121,16 @@ class ConnectionController(
 
     fun registerReceivers() {
         bonding.register()
+        adapterStateJob = scope.launch {
+            scanController.adapterStateChanges.filter { it }.collect {
+                resumeScanAfterBluetoothEnabled()
+            }
+        }
     }
 
     fun dispose() {
+        adapterStateJob?.cancel()
+        adapterStateJob = null
         bonding.dispose()
         transport.close()
     }
@@ -569,6 +580,20 @@ class ConnectionController(
         scheduleReconnectAfterDisconnect(camera)
     }
 
+    /**
+     * Starts the reconnect scan that was waiting for the adapter. Only a scan that
+     * found Bluetooth off is resumed; other sessions are left untouched.
+     */
+    private fun resumeScanAfterBluetoothEnabled() {
+        val waiting = pendingScanCamera ?: return
+        pendingScanCamera = null
+        if (disconnectRequested) return
+        val camera = savedCamera?.takeIf { it.address == waiting.address } ?: return
+        Log.d(TAG, "Bluetooth enabled; resuming the reconnect scan for ${camera.name}")
+        host.log(context.getString(R.string.log_bluetooth_enabled_rescan))
+        startReconnectScan(camera)
+    }
+
     @SuppressLint("MissingPermission")
     private fun startReconnectScan(camera: PairedCamera) {
         // An explicit user action (manual send or manual connect) must not be
@@ -581,12 +606,22 @@ class ConnectionController(
         }
         reconnectScanPausedLogged = false
         if (!scanController.isAvailable) {
+            if (!scanController.isEnabled) {
+                // A GATT connect cannot succeed while the adapter is off. Wait for
+                // the adapterStateChanges flow to resume this scan.
+                pendingScanCamera = camera
+                Log.w(TAG, "Bluetooth is off; waiting for it to be enabled")
+                host.log(context.getString(R.string.log_waiting_for_bluetooth))
+                host.updateState(ConnectionState.Error(context.getString(R.string.error_bluetooth_disabled)))
+                return
+            }
             Log.e(TAG, "BluetoothLeScanner is null, cannot start reconnect scan")
             connection.onScanFallback()
             currentDevice = remoteDevice(camera.address)
             connectCurrentDevice()
             return
         }
+        pendingScanCamera = null
         // Keep showing "sleeping" while the camera stays asleep instead of flickering
         // to "connecting" on every scan cycle.
         connection.onScanStarted()
@@ -842,6 +877,7 @@ class ConnectionController(
         reconnectScanRetryJob?.cancel()
         connection.reset()
         reconnectScanPausedLogged = false
+        pendingScanCamera = null
         scanController.stop(reconnectScanCallback)
         reconnectScanCallback = null
         bonding.cancel()
