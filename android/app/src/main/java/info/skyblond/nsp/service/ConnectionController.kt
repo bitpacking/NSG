@@ -567,7 +567,7 @@ class ConnectionController(
 
     override fun beginAutoExtractFor(camera: PairedCamera) {
         _currentCameraName.value = camera.name
-        session.beginAutoExtract(camera)
+        session.beginAutoExtract()
     }
 
     override fun connectAutoExtractCandidate(camera: PairedCamera) {

@@ -1,7 +1,5 @@
 package info.skyblond.nsp.service.connection
 
-import info.skyblond.nsp.data.PairedCamera
-
 /** Why the session is working on a BLE link; chosen once at the entry point. */
 sealed interface ConnectIntent {
     /** Pair a new camera; no saved identity is trusted yet. */
@@ -11,7 +9,7 @@ sealed interface ConnectIntent {
     data object Reconnect : ConnectIntent
 
     /** Recover the SnapBridge device ID a camera expects. */
-    data class AutoExtract(val camera: PairedCamera) : ConnectIntent
+    data object AutoExtract : ConnectIntent
 }
 
 /** Whether a reconnect may wake a sleeping camera, and on whose behalf. */

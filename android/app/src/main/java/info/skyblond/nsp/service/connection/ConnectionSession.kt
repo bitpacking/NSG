@@ -253,8 +253,8 @@ class ConnectionSession(
         this.controllerName = controllerName
     }
 
-    fun beginAutoExtract(camera: PairedCamera) {
-        intent = ConnectIntent.AutoExtract(camera)
+    fun beginAutoExtract() {
+        intent = ConnectIntent.AutoExtract
     }
 
     /**
