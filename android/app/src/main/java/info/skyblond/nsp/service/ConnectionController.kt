@@ -84,7 +84,7 @@ class ConnectionController(
         fun isAutoSendDue(): Boolean
     }
 
-    private val scanController = ScanController(context)
+    private val scanController = ScanController(context, scope)
     private val transport = BleTransport(context, this)
     private val handshake = NikonHandshake(context, scope, settings, this)
     private val bonding = ClassicBonding(context, scope, scanController, this)
@@ -96,10 +96,10 @@ class ConnectionController(
     private var savedCamera: PairedCamera? = null
     private var controllerName: String = BleHelpers.DEFAULT_CONTROLLER_NAME
     private var intent: ConnectIntent = ConnectIntent.PairNew
-    private var reconnectScanCallback: ScanCallback? = null
+    @Volatile
+    private var reconnectScanLease: ScanLease? = null
     private var pendingScanCamera: PairedCamera? = null
     private var adapterStateJob: Job? = null
-    private var reconnectScanTimeoutJob: Job? = null
     private var reconnectScanRetryJob: Job? = null
     private var reconnectScanPausedLogged = false
     private var disconnectReconnectJob: Job? = null
@@ -498,8 +498,23 @@ class ConnectionController(
     override fun stopReconnectScan() {
         knockTimeoutJob?.cancel()
         knockTimeoutJob = null
-        scanController.stop(reconnectScanCallback)
-        reconnectScanCallback = null
+        releaseReconnectScan()
+        // Another flow now owns the scanner; a Bluetooth-enable event must not
+        // resume this reconnect afterwards.
+        pendingScanCamera = null
+    }
+
+    /**
+     * Stops the reconnect scan and its pending retry. Passing [callback] stops by
+     * identity, which also covers a result delivered during startScan before the
+     * returned lease has been stored.
+     */
+    private fun releaseReconnectScan(callback: ScanCallback? = null) {
+        if (callback != null) scanController.stop(callback)
+        reconnectScanLease?.release()
+        reconnectScanLease = null
+        reconnectScanRetryJob?.cancel()
+        reconnectScanRetryJob = null
     }
 
     /** Wake a sleeping camera only when policy allows it and the last attempt is past the throttle. */
@@ -542,8 +557,7 @@ class ConnectionController(
             reconnectScanPausedLogged = true
             host.log(context.getString(R.string.log_reconnect_scan_battery_paused))
         }
-        reconnectScanTimeoutJob?.cancel()
-        reconnectScanRetryJob?.cancel()
+        releaseReconnectScan()
         reconnectScanRetryJob = scope.launch {
             delay(ScanPolicy.BATTERY_RECHECK_MS)
             if (isWaitingForCamera() && savedCamera?.address == camera.address) {
@@ -598,11 +612,7 @@ class ConnectionController(
      * connection itself would wake it, so retry the scan instead.
      */
     private fun handleScanUnavailable(camera: PairedCamera) {
-        reconnectScanTimeoutJob?.cancel()
-        reconnectScanTimeoutJob = null
-        reconnectScanRetryJob?.cancel()
-        reconnectScanRetryJob = null
-        reconnectScanCallback = null
+        releaseReconnectScan()
         if (connection.onScanUnavailable(isWakeAuthorized()) == ScanUnavailableAction.FALLBACK_CONNECT) {
             if (!isManualWake && connection.knockAttempts <= 1) {
                 lastAutoWakeAttempt = System.currentTimeMillis()
@@ -664,6 +674,10 @@ class ConnectionController(
 
     @SuppressLint("MissingPermission")
     private fun startReconnectScan(camera: PairedCamera) {
+        // Only a reconnect may run this scan. Auto-extraction also connects through
+        // the reconnect intent, but its candidate loop owns the scanner and must not
+        // have an ordinary reconnect cycle interleaved.
+        if (intent !is ConnectIntent.Reconnect || autoExtractFlow.isActive) return
         // An explicit user action (manual send or manual connect) must not be
         // throttled by the battery-saving scan pause; it should get one chance to
         // reach the camera before the caller's own timeout gives up.
@@ -695,16 +709,16 @@ class ConnectionController(
         if (connection.scanningAttempt == 0) {
             host.log(context.getString(R.string.log_scanning_saved_camera))
         }
-        reconnectScanTimeoutJob?.cancel()
-        reconnectScanRetryJob?.cancel()
-        scanController.stop(reconnectScanCallback)
+        releaseReconnectScan()
 
         lastAdvertisedDevice = null
         scanWindowSawCamera = false
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult?) {
+                // A result delivered while this callback no longer owns the scanner
+                // belongs to a session that has already moved on.
+                if (!scanController.isActive(this)) return
                 result ?: return
-                if (reconnectScanCallback !== this) return
 
                 // Check name, we've already filtered for the manufacturer so if it doesn't match this is not our camera
                 val name = result.device.name
@@ -776,10 +790,7 @@ class ConnectionController(
                             return
                         }
                         DeepSleepAction.GIVE_UP -> {
-                            scanController.stop(reconnectScanCallback)
-                            reconnectScanCallback = null
-                            reconnectScanTimeoutJob?.cancel()
-                            reconnectScanRetryJob?.cancel()
+                            releaseReconnectScan(this)
                             // The camera ignored every knock; stop hammering it and
                             // fall back to the normal wake-in-sleep policy.
                             updateWake(WakeIntent.NONE)
@@ -825,11 +836,8 @@ class ConnectionController(
                 if (!knock) {
                     connection.onFound(wakeProbe = advertisement?.deepSleep == true)
                 }
-                reconnectScanTimeoutJob?.cancel()
-                reconnectScanRetryJob?.cancel()
                 Log.d(TAG, "Reconnect scan found current BLE address: ${result.device.address} (saved was ${camera.address})")
-                scanController.stop(reconnectScanCallback)
-                reconnectScanCallback = null
+                releaseReconnectScan(this)
                 // Update the persisted address so next time we can try directly first.
                 val updated = (savedCamera ?: camera).copy(address = result.device.address)
                 settings.saveCamera(updated)
@@ -848,12 +856,11 @@ class ConnectionController(
             }
 
             override fun onScanFailed(errorCode: Int) {
-                if (reconnectScanCallback !== this) return
+                if (!scanController.isActive(this)) return
                 Log.w(TAG, "Reconnect scan failed: errorCode=$errorCode")
                 handleScanUnavailable(camera)
             }
         }
-        reconnectScanCallback = callback
         // A manual wake is a foreground action that should find the camera quickly;
         // background reconnects stay on the power-saving balanced mode.
         val scanSettings = ScanSettings.Builder()
@@ -876,19 +883,22 @@ class ConnectionController(
                     byteArrayOf(0)
                 )
                 .build()
-            scanController.start(listOf(filter), scanSettings, callback)
-            // Keep scanning in cycles so a powered-off camera does not keep the radio
+            // Scanning runs in cycles so a powered-off camera does not keep the radio
             // scanning continuously; each cycle re-scans until the camera shows up.
-            reconnectScanTimeoutJob = scope.launch {
-                delay(ScanPolicy.SCAN_TIMEOUT_MS)
-                if (reconnectScanCallback !== callback) return@launch
-                scanController.stop(callback)
-                reconnectScanCallback = null
-                scheduleScanRetry(
-                    camera,
-                    connection.onScanCycleEnded(sawCameraInWindow = scanWindowSawCamera)
-                )
-            }
+            // The lease timeout fires only while this scan still owns the scanner.
+            reconnectScanLease = scanController.start(
+                filters = listOf(filter),
+                settings = scanSettings,
+                callback = callback,
+                timeoutMs = ScanPolicy.SCAN_TIMEOUT_MS,
+                onTimeout = {
+                    reconnectScanLease = null
+                    scheduleScanRetry(
+                        camera,
+                        connection.onScanCycleEnded(sawCameraInWindow = scanWindowSawCamera)
+                    )
+                },
+            )
         } catch (e: SecurityException) {
             host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
         } catch (e: Exception) {
@@ -906,13 +916,10 @@ class ConnectionController(
         knockTimeoutJob?.cancel()
         knockTimeoutJob = null
         autoExtractFlow.cancel()
-        reconnectScanTimeoutJob?.cancel()
-        reconnectScanRetryJob?.cancel()
+        releaseReconnectScan()
         connection.reset()
         reconnectScanPausedLogged = false
         pendingScanCamera = null
-        scanController.stop(reconnectScanCallback)
-        reconnectScanCallback = null
         bonding.cancel()
         pairingFlow.dispose()
         _currentCameraName.value = null
@@ -1067,7 +1074,7 @@ class ConnectionController(
                                     ConnectionState.Error(context.getString(R.string.error_ble_generic, event.message))
                                 )
                                 host.log(context.getString(R.string.log_connection_dropped_waking))
-                                if (reconnectScanCallback == null) startReconnectScan(camera!!)
+                                if (reconnectScanLease?.isActive != true) startReconnectScan(camera!!)
                             }
                             action == ErrorAction.RETRY_AFTER_DELAY && canRetry -> {
                                 // The camera drops the first link while waking from deep
@@ -1106,8 +1113,7 @@ class ConnectionController(
         batteryReadRequested = false
         linkReady = false
         bonding.resetAttempt()
-        scanController.stop(reconnectScanCallback)
-        reconnectScanCallback = null
+        releaseReconnectScan()
         handshake.resetStage1Attempts()
         if (!knock) {
             knockTimeoutJob?.cancel()
@@ -1286,7 +1292,7 @@ class ConnectionController(
 
     /** True while a managed scan (reconnect or auto-extract) holds the shared scanner. */
     private fun hasManagedScan(): Boolean =
-        reconnectScanCallback != null || autoExtractFlow.isScanning
+        reconnectScanLease?.isActive == true || autoExtractFlow.isScanning
 
     private companion object {
         const val RECONNECT_AFTER_DISCONNECT_DELAY_MS = 2_000L

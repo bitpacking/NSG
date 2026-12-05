@@ -14,6 +14,7 @@ import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.BleHelpers
 import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.ScanController
+import info.skyblond.nsp.service.ScanLease
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -21,6 +22,7 @@ import kotlinx.coroutines.launch
 
 private const val TAG = "AutoExtractFlow"
 private const val SNAPBRIDGE_PACKAGE = "com.nikon.snapbridge.cmru"
+private const val SEED_SCAN_TIMEOUT_MS = 30_000L
 
 /**
  * Recovers the SnapBridge device ID that the camera has stored. SnapBridge seeds
@@ -54,14 +56,16 @@ class AutoExtractFlow(
     private var camera: PairedCamera? = null
     private val queue = ArrayDeque<SnapBridgeIdSolver.Candidate>()
     private var originalFixedId: String? = null
-    private var scanCallback: ScanCallback? = null
+
+    @Volatile
+    private var seedLease: ScanLease? = null
     private var rejectJob: Job? = null
 
     var isActive: Boolean = false
         private set
 
     /** True while the advertisement scan that seeds the candidate list is running. */
-    val isScanning: Boolean get() = scanCallback != null
+    val isScanning: Boolean get() = seedLease?.isActive == true
 
     /** True when SnapBridge is installed, so its device ID seeds can be recovered. */
     fun canExtract(): Boolean = snapBridgeInstallTime() != null
@@ -177,8 +181,8 @@ class AutoExtractFlow(
         // it would overwrite the restored fixed ID with the cleared original.
         rejectJob?.cancel()
         rejectJob = null
-        scanController.stop(scanCallback)
-        scanCallback = null
+        seedLease?.release()
+        seedLease = null
         if (!isActive) return
         isActive = false
         queue.clear()
@@ -203,6 +207,7 @@ class AutoExtractFlow(
         host.stopReconnectScan()
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult?) {
+                if (!scanController.isActive(this)) return
                 result ?: return
                 val name = result.device.name
                 val advertised = BleHelpers.extractAdvertisedDeviceId(result.scanRecord)
@@ -212,7 +217,7 @@ class AutoExtractFlow(
                 }
                 Log.d(TAG, "Auto-extract scan found: ${result.device.address} name=$name advertised=$advertised")
                 scanController.stop(this)
-                scanCallback = null
+                seedLease = null
                 startFor(
                     camera = camera.copy(address = result.device.address),
                     advertisedDevice = advertised ?: camera.device
@@ -220,38 +225,40 @@ class AutoExtractFlow(
             }
 
             override fun onScanFailed(errorCode: Int) {
+                if (!scanController.isActive(this)) return
                 Log.w(TAG, "Auto-extract scan failed: $errorCode")
                 host.log(context.getString(R.string.log_autoextract_scan_failed, errorCode))
+                scanController.stop(this)
+                seedLease = null
                 isActive = false
-                scanCallback = null
                 host.updateState(ConnectionState.Error(context.getString(R.string.log_scan_failed, errorCode)))
             }
         }
-        scanCallback = callback
         val scanSettings = ScanSettings.Builder()
             .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
             .build()
         try {
-            scanController.start(emptyList(), scanSettings, callback)
-            scope.launch {
-                delay(30_000)
-                if (isActive && scanCallback === callback) {
-                    scanController.stop(callback)
-                    scanCallback = null
+            seedLease = scanController.start(
+                filters = emptyList(),
+                settings = scanSettings,
+                callback = callback,
+                timeoutMs = SEED_SCAN_TIMEOUT_MS,
+                onTimeout = {
+                    seedLease = null
                     isActive = false
                     host.log(context.getString(R.string.log_autoextract_no_advertisement))
                     host.updateState(ConnectionState.Idle)
-                }
-            }
+                },
+            )
         } catch (e: SecurityException) {
             host.log(context.getString(R.string.log_autoextract_missing_bt_permission))
             isActive = false
-            scanCallback = null
+            seedLease = null
             host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
         } catch (e: Exception) {
             host.log(context.getString(R.string.log_autoextract_scan_start_failed, e.message))
             isActive = false
-            scanCallback = null
+            seedLease = null
         }
     }
 

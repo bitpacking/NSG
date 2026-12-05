@@ -17,9 +17,8 @@ import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.BleHelpers
 import info.skyblond.nsp.service.ConnectionState
 import info.skyblond.nsp.service.ScanController
+import info.skyblond.nsp.service.ScanLease
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,7 +66,9 @@ class PairingFlow(
     }
 
     private var lastAdvertisedDevice: Long? = null
-    private var scanTimeoutJob: Job? = null
+
+    @Volatile
+    private var scanLease: ScanLease? = null
 
     private val _discoveredCameras = MutableStateFlow<List<DiscoveredCamera>>(emptyList())
     val discoveredCameras: StateFlow<List<DiscoveredCamera>> = _discoveredCameras.asStateFlow()
@@ -88,6 +89,9 @@ class PairingFlow(
 
         override fun onScanFailed(errorCode: Int) {
             Log.w(TAG, "Scan failed: errorCode=$errorCode")
+            // Release first so the scan timeout cannot later overwrite the Error state.
+            scanController.stop(this)
+            scanLease = null
             host.log(context.getString(R.string.log_scan_failed, errorCode))
             host.updateState(ConnectionState.Error(context.getString(R.string.log_scan_failed, errorCode)))
         }
@@ -117,11 +121,19 @@ class PairingFlow(
                 val scanSettings = ScanSettings.Builder()
                     .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
                     .build()
-                // A repeated start supersedes the previous scan; the shared scanner
-                // should only serve the current pairing session.
-                scanController.stop(scanCallback)
-                scanController.start(listOf(filter), scanSettings, scanCallback)
-                scheduleScanTimeout()
+                // Acquiring the lease supersedes any previous scan on the shared scanner.
+                scanLease = scanController.start(
+                    filters = listOf(filter),
+                    settings = scanSettings,
+                    callback = scanCallback,
+                    timeoutMs = SCAN_TIMEOUT_MS,
+                    onTimeout = {
+                        if (host.currentState() is ConnectionState.Scanning) {
+                            host.updateState(ConnectionState.Idle)
+                            host.log(context.getString(R.string.log_scan_timeout))
+                        }
+                    },
+                )
             } catch (e: SecurityException) {
                 host.updateState(ConnectionState.Error(context.getString(R.string.error_missing_bt_permission)))
             } catch (e: Exception) {
@@ -133,27 +145,10 @@ class PairingFlow(
     }
 
     fun stop() {
-        // The timeout belongs to the scan it was scheduled for; cancelling it here
-        // keeps it from stopping a later scan that reuses the same callback.
-        scanTimeoutJob?.cancel()
-        scanTimeoutJob = null
-        scope.launch {
-            scanController.stop(scanCallback)
-            if (host.currentState() is ConnectionState.Scanning) {
-                host.updateState(ConnectionState.Idle)
-            }
-        }
-    }
-
-    /** Stops the scan after [SCAN_TIMEOUT_MS] unless a newer scan replaced it. */
-    private fun scheduleScanTimeout() {
-        scanTimeoutJob?.cancel()
-        scanTimeoutJob = scope.launch {
-            delay(SCAN_TIMEOUT_MS)
-            if (host.currentState() is ConnectionState.Scanning) {
-                stop()
-                host.log(context.getString(R.string.log_scan_timeout))
-            }
+        scanLease?.release()
+        scanLease = null
+        if (host.currentState() is ConnectionState.Scanning) {
+            host.updateState(ConnectionState.Idle)
         }
     }
 
@@ -210,9 +205,8 @@ class PairingFlow(
 
     /** Stops the scan and drops the discovered list; the scanner is shared with the owner. */
     fun dispose() {
-        scanTimeoutJob?.cancel()
-        scanTimeoutJob = null
-        scanController.stop(scanCallback)
+        scanLease?.release()
+        scanLease = null
         _discoveredCameras.value = emptyList()
         lastAdvertisedDevice = null
     }
