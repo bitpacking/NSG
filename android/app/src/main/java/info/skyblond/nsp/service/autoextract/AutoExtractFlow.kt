@@ -78,12 +78,7 @@ class AutoExtractFlow(
                 host.updateState(ConnectionState.Error(context.getString(R.string.error_snapbridge_not_installed)))
                 return@launch
             }
-            host.beginAutoExtractFor(camera)
-            this@AutoExtractFlow.camera = camera
-            isActive = true
-            rejectJob?.cancel()
-            rejectJob = null
-            queue.clear()
+            beginSession(camera)
             host.log(
                 context.getString(
                     R.string.log_snapbridge_install_time_scanning,
@@ -110,17 +105,11 @@ class AutoExtractFlow(
             )
             return
         }
-        host.beginAutoExtractFor(camera)
-        // Remember the previous fixed ID so we can restore it if every candidate is rejected.
-        originalFixedId = settings.fixedDeviceIdRaw()
-        rejectJob?.cancel()
-        rejectJob = null
-        queue.clear()
-        // Mark the flow as active regardless of whether the caller is the standalone
-        // extraction command or camera selection. This makes candidate rejection advance
-        // to the next candidate and stops ordinary disconnect retries from reconnecting
-        // forever with a rejected identity.
-        isActive = true
+        // Marking the flow active here covers both callers (the standalone extraction
+        // command and camera selection): candidate rejection must advance to the next
+        // candidate, and ordinary disconnect retries must not reconnect forever with a
+        // rejected identity.
+        beginSession(camera)
         val now = System.currentTimeMillis()
         host.log(context.getString(R.string.log_camera_advertises_id_solving, advertisedDevice))
         val candidates = SnapBridgeIdSolver.candidatesFor(advertisedDevice, installTime, now)
@@ -139,8 +128,22 @@ class AutoExtractFlow(
             host.log(context.getString(R.string.log_candidates_found, candidates.size))
             queue.addAll(candidates)
         }
-        this.camera = camera
         testNextCandidate()
+    }
+
+    /**
+     * Marks the flow active for [camera] and records the identity to restore. Capturing
+     * the fixed ID at session start (not only when candidates are seeded) keeps a
+     * cancel during the advertisement scan from clearing a user-configured value.
+     */
+    private fun beginSession(camera: PairedCamera) {
+        host.beginAutoExtractFor(camera)
+        this.camera = camera
+        originalFixedId = settings.fixedDeviceIdRaw()
+        rejectJob?.cancel()
+        rejectJob = null
+        queue.clear()
+        isActive = true
     }
 
     fun onAccepted() {
