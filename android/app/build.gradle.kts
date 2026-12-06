@@ -61,7 +61,7 @@ android {
         release {
             // Signed only when NSG_SIGN_RELEASE=true via signingConfigs.release;
             // always unsigned otherwise so clones build with zero setup.
-            // Output is app-release.apk when signed, app-release-unsigned.apk otherwise.
+            // The APK is named NSG-v<version>-release.apk in either case.
             signingConfig = if (signRelease) {
                 signingConfigs.getByName("release")
             } else {
@@ -81,6 +81,14 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("NSG-v${output.versionName.get()}-${variant.buildType}.apk")
+        }
     }
 }
 

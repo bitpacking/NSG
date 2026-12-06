@@ -68,9 +68,9 @@ jobs:
           KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
         run: |
           set -euo pipefail
-          SIGNED_APK="android/app/build/outputs/apk/release/app-release.apk"
+          SIGNED_APK="$(find android/app/build/outputs/apk/release -maxdepth 1 -name 'NSG-v*-release.apk' -print -quit || true)"
           if [ ! -f "$SIGNED_APK" ]; then
-            echo "::error::Expected signed APK not found at $SIGNED_APK (Gradle signs only when NSG_SIGN_RELEASE=true; local builds are unsigned)."
+            echo "::error::Expected release APK not found in android/app/build/outputs/apk/release."
             exit 1
           fi
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -90,7 +90,8 @@ jobs:
           fi
           "$APKSIGNER" verify --print-certs "$SIGNED_APK"
           "$ZIPALIGN" -c 4 "$SIGNED_APK"
-          mv "$SIGNED_APK" nsg.apk
+          APK_NAME="$(basename "$SIGNED_APK")"
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
           rm -f "$KEYSTORE_PATH"
       - name: Clean up keystore (always)
         if: always()
@@ -102,10 +103,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nsg-apk
-          path: nsg.apk
+          path: ${{ env.APK_NAME }}
       - name: Publish to GitHub Releases
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: nsg.apk
+          files: ${{ env.APK_NAME }}
           generate_release_notes: true
