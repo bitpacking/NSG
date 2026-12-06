@@ -62,14 +62,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startAndBindService() {
+        if (!startedService) ensureServiceStarted()
         val context = getApplication<Application>()
-        if (!startedService) {
-            ContextCompat.startForegroundService(
-                context,
-                Intent(context, CameraConnectionService::class.java)
-            )
-            startedService = true
-        }
         // Permission changes can bring us here while a binding already exists (onStart
         // runs before the settings deep link returns), so bind only once per session.
         if (!bound) {

@@ -93,8 +93,13 @@ class ReconnectScanFlow(
     @Volatile
     private var lease: ScanLease? = null
 
-    private var retryJob: Job? = null
-    private var restartJob: Job? = null
+    /** One cancellable delayed scan; retries and restarts keep separate slots. */
+    private class ScheduledJob {
+        var job: Job? = null
+    }
+
+    private val retrySlot = ScheduledJob()
+    private val restartSlot = ScheduledJob()
     private var pendingScanCamera: PairedCamera? = null
     private var pausedLogged = false
     private var sawCameraInWindow = false
@@ -112,13 +117,13 @@ class ReconnectScanFlow(
     val isScanning: Boolean get() = lease?.isActive == true
 
     /** True while a scan restart scheduled after a link loss or knock is still waiting. */
-    val hasPendingRestart: Boolean get() = restartJob?.isActive == true
+    val hasPendingRestart: Boolean get() = restartSlot.job?.isActive == true
 
     /** Starts or replaces a scan cycle; stops any pending retry first. */
     fun start(camera: PairedCamera) {
         // A deliberate start supersedes any restart still waiting out its delay.
-        restartJob?.cancel()
-        restartJob = null
+        restartSlot.job?.cancel()
+        restartSlot.job = null
         if (!host.isScanAllowed()) return
         if (shouldPauseForBattery()) {
             host.onBatteryPaused()
@@ -248,10 +253,10 @@ class ReconnectScanFlow(
     fun stop() {
         scanController.stopCurrent()
         lease = null
-        retryJob?.cancel()
-        retryJob = null
-        restartJob?.cancel()
-        restartJob = null
+        retrySlot.job?.cancel()
+        retrySlot.job = null
+        restartSlot.job?.cancel()
+        restartSlot.job = null
         pendingScanCamera = null
     }
 
@@ -341,16 +346,7 @@ class ReconnectScanFlow(
         delayMs: Long,
         camera: PairedCamera,
         shouldStart: () -> Boolean,
-    ) {
-        retryJob?.cancel()
-        retryJob = scope.launch {
-            delay(delayMs)
-            retryJob = null
-            if (host.isScanAllowed() && host.isCurrentCamera(camera) && shouldStart()) {
-                start(camera)
-            }
-        }
-    }
+    ) = scheduleIn(retrySlot, delayMs, camera, shouldStart)
 
     /**
      * Starts a scan after [delayMs], replacing any restart already scheduled. The scan
@@ -360,12 +356,24 @@ class ReconnectScanFlow(
         delayMs: Long,
         camera: PairedCamera,
         stillWaiting: () -> Boolean,
+    ) = scheduleIn(restartSlot, delayMs, camera, stillWaiting)
+
+    /**
+     * Runs one delayed scan in [slot], cancelling the previous one. The scan starts only
+     * if the session still wants it and [shouldStart] holds at fire time. Retry and
+     * restart use separate slots so a late disconnect cannot cancel a pending retry.
+     */
+    private fun scheduleIn(
+        slot: ScheduledJob,
+        delayMs: Long,
+        camera: PairedCamera,
+        shouldStart: () -> Boolean,
     ) {
-        restartJob?.cancel()
-        restartJob = scope.launch {
+        slot.job?.cancel()
+        slot.job = scope.launch {
             delay(delayMs)
-            restartJob = null
-            if (host.isScanAllowed() && host.isCurrentCamera(camera) && stillWaiting()) {
+            slot.job = null
+            if (host.isScanAllowed() && host.isCurrentCamera(camera) && shouldStart()) {
                 start(camera)
             }
         }

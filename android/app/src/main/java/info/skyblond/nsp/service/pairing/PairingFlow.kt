@@ -85,15 +85,11 @@ class PairingFlow(
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult?) {
             result ?: return
-            logScanResult(result, "ScanResult")
             handleScanResult(result)
         }
 
         override fun onBatchScanResults(results: MutableList<ScanResult>?) {
-            results?.forEach {
-                logScanResult(it, "BatchScanResult")
-                handleScanResult(it)
-            }
+            results?.forEach { handleScanResult(it) }
         }
 
         override fun onScanFailed(errorCode: Int) {
@@ -108,10 +104,8 @@ class PairingFlow(
 
     fun start() {
         scope.launch {
+            // Also stops the background reconnect scan and any identity recovery.
             host.beginPairingSelection(cameraName = null)
-            // The background reconnect scan may still own the shared scanner; stop it so
-            // it cannot connect the previous camera during the pairing session.
-            host.stopReconnectScan()
             _discoveredCameras.value = emptyList()
             host.onPairingScanStarted()
             if (!scanController.isAvailable) {
@@ -284,15 +278,4 @@ class PairingFlow(
         }
     }
 
-    private fun logScanResult(result: ScanResult, source: String) {
-        val record = result.scanRecord
-        val name = result.device.name ?: "<no name>"
-        val address = result.device.address ?: "<no address>"
-        val serviceUuids = record?.serviceUuids?.map { it.uuid.toString() } ?: emptyList()
-        Log.v(
-            TAG,
-            "[$source] name=$name address=$address rssi=${result.rssi} " +
-                "services=$serviceUuids manufacturer=[${BleHelpers.formatManufacturerData(record)}]"
-        )
-    }
 }

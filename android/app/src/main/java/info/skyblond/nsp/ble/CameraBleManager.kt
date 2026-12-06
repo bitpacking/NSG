@@ -339,34 +339,27 @@ class CameraBleManager(
         listener.onEvent(BleEvent.WriteDone(characteristic.uuid, status))
     }
 
-    private fun enableIndication(characteristic: BluetoothGattCharacteristic) {
-        val gatt = this.gatt ?: return
-        Log.d(TAG, "Enabling indications on ${characteristic.uuid}")
-        gatt.setCharacteristicNotification(characteristic, true)
-        val descriptor = characteristic.getDescriptor(CCCD_UUID)
-        if (descriptor != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)
-            } else {
-                @Suppress("DEPRECATION")
-                descriptor.value = BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
-                @Suppress("DEPRECATION")
-                gatt.writeDescriptor(descriptor)
-            }
-        }
-    }
+    private fun enableIndication(characteristic: BluetoothGattCharacteristic) =
+        enableCccd(characteristic, BluetoothGattDescriptor.ENABLE_INDICATION_VALUE, "indications")
 
-    private fun enableNotification(characteristic: BluetoothGattCharacteristic) {
+    private fun enableNotification(characteristic: BluetoothGattCharacteristic) =
+        enableCccd(characteristic, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE, "notifications")
+
+    private fun enableCccd(
+        characteristic: BluetoothGattCharacteristic,
+        value: ByteArray,
+        kind: String,
+    ) {
         val gatt = this.gatt ?: return
-        Log.d(TAG, "Enabling notifications on ${characteristic.uuid}")
+        Log.d(TAG, "Enabling $kind on ${characteristic.uuid}")
         gatt.setCharacteristicNotification(characteristic, true)
         val descriptor = characteristic.getDescriptor(CCCD_UUID)
         if (descriptor != null) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE)
+                gatt.writeDescriptor(descriptor, value)
             } else {
                 @Suppress("DEPRECATION")
-                descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                descriptor.value = value
                 @Suppress("DEPRECATION")
                 gatt.writeDescriptor(descriptor)
             }

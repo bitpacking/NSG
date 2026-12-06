@@ -997,17 +997,8 @@ class ConnectionController(
     override fun onBonded() {
         bonding.onBonded()
         Log.d(TAG, "onBonded: intent=${session.intent}")
-        val device = currentDevice
-        val stage1 = handshake.stage1
-        if (device != null && stage1 != null) {
-            val camera = PairedCamera(
-                name = device.name ?: "Nikon",
-                address = device.address,
-                addressType = device.type,
-                device = stage1.device,
-                nonce = stage1.nonce,
-                controllerName = session.controllerName
-            )
+        val camera = currentDevice?.let(::cameraWithStage1)
+        if (camera != null) {
             settings.saveCamera(camera)
             host.refreshSavedCameras()
             Log.d(TAG, "Saved paired camera: ${camera.name} [${camera.address}]")
@@ -1026,19 +1017,11 @@ class ConnectionController(
             Log.w(TAG, "reconnectAfterBonding: no current device")
             return
         }
-        val stage1 = handshake.stage1 ?: run {
+        val newCamera = cameraWithStage1(device) ?: run {
             Log.w(TAG, "reconnectAfterBonding: no stage 1 data")
             return
         }
         Log.d(TAG, "reconnectAfterBonding: ${device.address} using saved stage 1 data")
-        val newCamera = PairedCamera(
-            name = device.name ?: "Nikon",
-            address = device.address,
-            addressType = device.type,
-            device = stage1.device,
-            nonce = stage1.nonce,
-            controllerName = session.controllerName
-        )
         // Preserve an in-flight manual wake; a new pairing has no wake to carry over.
         val wasNewPairing = session.intent is ConnectIntent.PairNew
         session.adoptReconnectCamera(newCamera)
@@ -1047,6 +1030,19 @@ class ConnectionController(
         if (wasNewPairing) host.log(context.getString(R.string.log_camera_saved, newCamera.name))
         connectCurrentDevice()
         bonding.markClassicBondComplete()
+    }
+
+    /** The camera record produced by a completed handshake, or null without stage 1 data. */
+    private fun cameraWithStage1(device: BluetoothDevice): PairedCamera? {
+        val stage1 = handshake.stage1 ?: return null
+        return PairedCamera(
+            name = device.name ?: "Nikon",
+            address = device.address,
+            addressType = device.type,
+            device = stage1.device,
+            nonce = stage1.nonce,
+            controllerName = session.controllerName
+        )
     }
 
     /** True while a managed scan (reconnect or auto-extract) holds the shared scanner. */
