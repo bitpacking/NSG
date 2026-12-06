@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.media.RingtoneManager
 import android.net.Uri
 import android.os.Bundle
@@ -1126,7 +1127,9 @@ private fun AdvancedSettingsPage(
 @Suppress("DEPRECATION")
 private fun packageVersionName(context: Context): String =
     runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val debugBuild = ((info.applicationInfo?.flags ?: 0) and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        "${info.versionName.orEmpty()} ${if (debugBuild) "debug" else "release"}"
     }.getOrNull().orEmpty()
 
 @Composable
