@@ -148,6 +148,10 @@ class ClassicBonding(
     }
 
     fun dispose() {
+        // A service can be destroyed mid-bond; stop the discovery receiver, the
+        // restart timer and the bond timeout before dropping the bond receiver.
+        cancel()
+        resetAttempt()
         try {
             context.unregisterReceiver(bondReceiver)
         } catch (_: IllegalArgumentException) {

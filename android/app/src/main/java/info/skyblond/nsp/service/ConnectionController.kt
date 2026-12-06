@@ -115,6 +115,8 @@ class ConnectionController(
     }
 
     fun dispose() {
+        autoExtractFlow.cancel()
+        pairingFlow.dispose()
         reconnectScanFlow.dispose()
         bonding.dispose()
         transport.close()
