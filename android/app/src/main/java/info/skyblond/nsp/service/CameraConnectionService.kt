@@ -454,15 +454,17 @@ class CameraConnectionService : Service(), ConnectionController.Host {
      */
     private fun beginManualWake() {
         if (sendCoordinator.isWakeSendActive) return
-        if (!connectionController.requestManualWake()) {
-            logEvent(getString(R.string.log_no_saved_camera_to_wake))
+        // Claim the wake before starting it: a refused request (write already in flight)
+        // must not leave an owner-less wake running in the background.
+        if (!sendCoordinator.beginManualWake()) {
             clearPendingWakeFix()
-            markSendFailed()
             return
         }
-        if (!sendCoordinator.beginManualWake()) {
-            // A write is already in flight, so no wake will consume the fix.
+        if (!connectionController.requestManualWake()) {
+            logEvent(getString(R.string.log_no_saved_camera_to_wake))
+            sendCoordinator.onWakeTimedOut()
             clearPendingWakeFix()
+            markSendFailed()
             return
         }
         logEvent(getString(R.string.log_manual_send_waking))
