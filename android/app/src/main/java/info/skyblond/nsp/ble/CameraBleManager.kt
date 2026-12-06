@@ -10,6 +10,8 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import java.util.UUID
 
@@ -30,6 +32,8 @@ class CameraBleManager(
     private var not1Characteristic: BluetoothGattCharacteristic? = null
     private var subscriptionStep = 0
     private var knock = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     private data class PendingRead(val service: UUID, val characteristic: UUID)
 
@@ -107,13 +111,14 @@ class CameraBleManager(
      * otherwise idle link: the camera drops the connection when an unknown
      * controller touches characteristics before the handshake completes.
      */
-    fun readBattery(): Boolean {
+    @Synchronized
+    fun readBattery() {
         readQueue.addLast(PendingRead(SERVICE_UUID, BATTERY_UUID))
         startNextRead()
-        return true
     }
 
     /** Queues one read of the camera name/serial/firmware/model for the log. */
+    @Synchronized
     fun readCameraInfo() {
         if (infoReadsQueued) return
         infoReadsQueued = true
@@ -126,6 +131,7 @@ class CameraBleManager(
         startNextRead()
     }
 
+    @Synchronized
     private fun startNextRead() {
         if (readInFlight != null) return
         val gatt = this.gatt ?: return
@@ -149,6 +155,7 @@ class CameraBleManager(
         }
     }
 
+    @Synchronized
     private fun clearPendingReads() {
         readQueue.clear()
         readInFlight = null
@@ -191,9 +198,9 @@ class CameraBleManager(
                 isConnected = true
                 if (knock) {
                     // Hold the link open just long enough for the camera to register
-                    // it, then drop it; the caller rescans afterwards.
-                    Thread.sleep(KNOCK_HOLD_MS)
-                    gatt.disconnect()
+                    // it, then drop it; the caller rescans afterwards. Defer the drop
+                    // instead of sleeping on the GATT callback thread.
+                    mainHandler.postDelayed({ gatt.disconnect() }, KNOCK_HOLD_MS)
                     return
                 }
                 listener.onEvent(BleEvent.Connected)
@@ -299,6 +306,7 @@ class CameraBleManager(
         handleCharacteristicRead(characteristic.uuid, characteristic.value, status)
     }
 
+    @Synchronized
     private fun handleCharacteristicRead(uuid: UUID, value: ByteArray?, status: Int) {
         if (readInFlight != uuid) {
             Log.d(TAG, "Ignoring read result for $uuid (status=$status)")

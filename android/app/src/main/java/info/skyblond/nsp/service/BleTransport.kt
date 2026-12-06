@@ -46,7 +46,9 @@ class BleTransport(
 
     fun writeTime(bytes: ByteArray): Boolean = manager?.writeTime(bytes) ?: false
 
-    fun readBattery(): Boolean = manager?.readBattery() ?: false
+    fun readBattery() {
+        manager?.readBattery()
+    }
 
     fun readCameraInfo() {
         manager?.readCameraInfo()
