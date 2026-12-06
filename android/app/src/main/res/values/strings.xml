@@ -180,6 +180,7 @@
     <string name="log_camera_pairing_request">Camera pairing request (code %1$s) - confirm in the system dialog</string>
     <string name="log_fixed_id_mismatch_reextract">Fixed device ID no longer matches the camera (camera expects 0x%1$08X, fixed 0x%2$08X); cleared it and re-extracting</string>
     <string name="log_paired_record_autocrack">Camera already has a pairing record (expects device ID=0x%1$08X). Auto-cracking the SnapBridge device ID...</string>
+    <string name="log_snapbridge_missing_pair_new">SnapBridge is not installed and the camera already has a pairing record (device ID=0x%1$08X). Pairing as a new device; if the camera rejects it, delete the old pairing record on the camera and retry.</string>
     <string name="log_paired_record_adopt">Camera already paired (device ID=0x%1$08X); connecting with that ID directly</string>
     <string name="log_autoextract_in_progress">Auto-extraction in progress, please wait...</string>
     <string name="log_snapbridge_not_found_cannot_extract">SnapBridge (%1$s) not found; cannot auto-extract the device ID</string>

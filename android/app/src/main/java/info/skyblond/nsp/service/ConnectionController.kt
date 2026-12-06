@@ -590,6 +590,8 @@ class ConnectionController(
     override fun startAutoExtractFor(camera: PairedCamera, advertisedDevice: Long) =
         autoExtractFlow.startFor(camera, advertisedDevice)
 
+    override fun canAutoExtractIdentity(): Boolean = autoExtractFlow.canExtract()
+
     // AutoExtractFlow.Host
 
     override fun beginAutoExtractFor(camera: PairedCamera) {

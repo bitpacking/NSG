@@ -17,6 +17,7 @@ import info.skyblond.nsp.data.SettingsRepository
 import info.skyblond.nsp.service.BleHelpers
 import info.skyblond.nsp.service.ScanController
 import info.skyblond.nsp.service.ScanLease
+import info.skyblond.nsp.service.connection.IdentityRecoveryPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +69,9 @@ class PairingFlow(
 
         /** Recovers the SnapBridge device ID when the camera already has a pairing record. */
         fun startAutoExtractFor(camera: PairedCamera, advertisedDevice: Long)
+
+        /** True when SnapBridge is installed, so a stored device identity can be recovered. */
+        fun canAutoExtractIdentity(): Boolean
     }
 
     private var lastAdvertisedDevice: Long? = null
@@ -175,10 +179,16 @@ class PairingFlow(
                 )
                 settings.setFixedDeviceId(null)
             }
-            if (advertised != null && settings.fixedDeviceId() == null) {
-                // The camera already has a pairing record (it advertises the device ID it
-                // expects) - most likely SnapBridge's. Auto-crack the full SnapBridge
-                // DeviceID and connect with it, so no record deletion is needed.
+            // Re-read after the mismatch branch may have cleared the fixed identity.
+            val currentFixedDevice = settings.fixedDeviceId()
+            if (advertised != null && IdentityRecoveryPolicy.shouldAutoExtractOnPairing(
+                    advertised,
+                    currentFixedDevice,
+                    host.canAutoExtractIdentity()
+                )
+            ) {
+                // The camera already has a pairing record and SnapBridge is installed, so
+                // its full identity can be recovered and reused without deleting the record.
                 host.log(
                     context.getString(R.string.log_paired_record_autocrack, advertised)
                 )
@@ -192,6 +202,20 @@ class PairingFlow(
                         controllerName = controllerName
                     ),
                     advertisedDevice = advertised
+                )
+                return@launch
+            }
+            if (advertised != null && currentFixedDevice == null) {
+                // SnapBridge is not installed, so the stored identity cannot be recovered.
+                // Pair as a brand-new controller; the camera must drop its old pairing
+                // record first or it rejects this fresh identity.
+                host.log(
+                    context.getString(R.string.log_snapbridge_missing_pair_new, advertised)
+                )
+                host.beginPairingConnection(
+                    device = remoteDevice(camera.address),
+                    adoptedDeviceId = null,
+                    controllerName = controllerName
                 )
                 return@launch
             }

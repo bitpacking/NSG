@@ -13,4 +13,16 @@ object IdentityRecoveryPolicy {
         extractionActive: Boolean,
         extractionAvailable: Boolean
     ): Boolean = isReconnect && !alreadyAttempted && !extractionActive && extractionAvailable
+
+    /**
+     * Decides how to pair a selected camera whose advertisement already carries a
+     * stored device ID while this app has no fixed identity. With SnapBridge installed,
+     * the full identity can be recovered from its install-time seed; without it, the
+     * stored identity is out of reach, so the camera is paired as a new device instead.
+     */
+    fun shouldAutoExtractOnPairing(
+        advertisedDevice: Long?,
+        fixedDevice: Long?,
+        snapBridgeInstalled: Boolean,
+    ): Boolean = advertisedDevice != null && fixedDevice == null && snapBridgeInstalled
 }

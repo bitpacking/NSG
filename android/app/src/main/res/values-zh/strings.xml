@@ -177,6 +177,7 @@
     <string name="log_camera_pairing_request">相机配对请求（配对码 %1$s）- 请在系统弹窗确认</string>
     <string name="log_fixed_id_mismatch_reextract">固定设备标识与相机期望不一致（相机期望0x%1$08X，当前固定0x%2$08X），已自动清除并重新提取</string>
     <string name="log_paired_record_autocrack">检测到相机已有配对记录（期望设备ID=0x%1$08X），自动破解 SnapBridge 设备标识...</string>
+    <string name="log_snapbridge_missing_pair_new">未安装 SnapBridge，且相机已有配对记录（设备ID=0x%1$08X）。将作为新设备连接；若被相机拒绝，请先在相机上删除旧的配对记录后重试。</string>
     <string name="log_paired_record_adopt">相机已有配对记录（设备ID=0x%1$08X），直接采用该ID连接</string>
     <string name="log_autoextract_in_progress">自动提取正在进行中，请稍候...</string>
     <string name="log_snapbridge_not_found_cannot_extract">未检测到 SnapBridge（%1$s），无法自动提取设备标识</string>

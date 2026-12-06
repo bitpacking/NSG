@@ -61,4 +61,40 @@ class IdentityRecoveryPolicyTest {
             )
         )
     }
+
+    @Test
+    fun extractsOnlyWhenTheCameraHasARecordAndNoFixedIdentityIsSet() {
+        assertTrue(
+            IdentityRecoveryPolicy.shouldAutoExtractOnPairing(
+                advertisedDevice = 0x12345678L,
+                fixedDevice = null,
+                snapBridgeInstalled = true
+            )
+        )
+        assertFalse(
+            IdentityRecoveryPolicy.shouldAutoExtractOnPairing(
+                advertisedDevice = 0x12345678L,
+                fixedDevice = 0x12345678L,
+                snapBridgeInstalled = true
+            )
+        )
+        assertFalse(
+            IdentityRecoveryPolicy.shouldAutoExtractOnPairing(
+                advertisedDevice = null,
+                fixedDevice = null,
+                snapBridgeInstalled = true
+            )
+        )
+    }
+
+    @Test
+    fun pairsAsANewDeviceWhenSnapBridgeIsNotInstalled() {
+        assertFalse(
+            IdentityRecoveryPolicy.shouldAutoExtractOnPairing(
+                advertisedDevice = 0x12345678L,
+                fixedDevice = null,
+                snapBridgeInstalled = false
+            )
+        )
+    }
 }
