@@ -2,6 +2,7 @@ package info.skyblond.nsp.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.util.Log
 
 /**
  * Lightweight persistence for paired cameras. Stores a JSON string per camera.
@@ -23,7 +24,13 @@ class SettingsRepository(context: Context) {
         val source = prefs.getStringSet(KEY_CAMERAS, emptySet()) ?: emptySet()
         synchronized(cameraCacheLock) {
             cameraCache?.takeIf { it.source == source }?.let { return it.cameras }
-            val cameras = source.map { PairedCamera.fromJson(it) }.sortedBy { it.name }
+            // Legacy or interrupted writes can leave malformed entries behind; one bad
+            // entry must not break service startup or the camera list.
+            val cameras = source.mapNotNull { raw ->
+                runCatching { PairedCamera.fromJson(raw) }
+                    .onFailure { Log.w(TAG, "Skipping malformed saved camera: ${it.message}") }
+                    .getOrNull()
+            }.sortedBy { it.name }
             cameraCache = CachedCameras(source, cameras)
             return cameras
         }
@@ -220,6 +227,7 @@ class SettingsRepository(context: Context) {
     }
 
     companion object {
+        private const val TAG = "SettingsRepository"
         private const val PREFS_NAME = "nsg_camera_prefs"
         private const val KEY_CAMERAS = "paired_cameras"
         private const val KEY_LAST_USED = "last_used_camera"
