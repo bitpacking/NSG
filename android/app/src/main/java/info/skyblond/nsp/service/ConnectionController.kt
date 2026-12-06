@@ -132,7 +132,9 @@ class ConnectionController(
 
     override fun currentControllerName(): String = session.controllerName
 
-    override fun isAutoExtracting(): Boolean = autoExtractFlow.isActive
+    // Derived from the session intent rather than the shared flow: a PairNew link must
+    // not be mistaken for a candidate test just because an extraction is still winding down.
+    override fun isAutoExtracting(): Boolean = session.intent is ConnectIntent.AutoExtract
 
     override fun currentReconnectRetryCount(): Int = session.retriesUsed
 
@@ -374,6 +376,9 @@ class ConnectionController(
     override fun isPairingIntent(): Boolean = session.intent is ConnectIntent.PairNew
 
     override fun beginPairingSelection(cameraName: String?) {
+        // Pairing takes over the session and the shared scanner; a background identity
+        // recovery must not keep testing candidates into the new pairing link.
+        autoExtractFlow.cancel()
         stopReconnectScan()
         session.onKnockDisconnected()
         if (cameraName != null) _currentCameraName.value = cameraName
@@ -529,6 +534,9 @@ class ConnectionController(
             session.updateWake(WakeIntent.MANUAL)
             return true
         }
+        // A foreground wake takes over the scanner; a background extraction would
+        // otherwise block the reconnect scan and keep overwriting the fixed identity.
+        autoExtractFlow.cancel()
         // Record the manual wake before the coroutine runs, so a scan callback that
         // lands in between already sees this camera and its wake mode.
         session.beginReconnect(
@@ -564,6 +572,8 @@ class ConnectionController(
      * in which case a sleeping camera is woken even if wake-in-deep-sleep is off.
      */
     fun connectToSavedCamera(camera: PairedCamera, manual: Boolean = false) {
+        // A user-chosen camera takes over from any background identity recovery.
+        autoExtractFlow.cancel()
         // Record the target before the coroutine runs, so a scan callback that lands
         // in between already sees this camera and its wake mode.
         session.beginReconnect(
@@ -587,7 +597,12 @@ class ConnectionController(
     }
 
     /** Starts SnapBridge device ID recovery for the given camera. */
-    fun startAutoExtract(camera: PairedCamera) = autoExtractFlow.start(camera)
+    fun startAutoExtract(camera: PairedCamera) {
+        // Identity recovery owns the shared scanner while it runs.
+        stopReconnectScan()
+        pairingFlow.dispose()
+        autoExtractFlow.start(camera)
+    }
 
     override fun startAutoExtractFor(camera: PairedCamera, advertisedDevice: Long) =
         autoExtractFlow.startFor(camera, advertisedDevice)
