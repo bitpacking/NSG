@@ -102,7 +102,7 @@ class ConnectionController(
     private var batteryReadRequested = false
     private var cameraInfoLogged = false
     private var linkReady = false
-    private var pendingTimeWrite: CompletableDeferred<Int>? = null
+    private var pendingTimeWrite: CompletableDeferred<Int?>? = null
 
     val discoveredCameras: StateFlow<List<DiscoveredCamera>>
         get() = pairingFlow.discoveredCameras
@@ -436,7 +436,7 @@ class ConnectionController(
     suspend fun writeTime(payload: ByteArray): Int? {
         if (pendingTimeWrite != null) return null
         if (session.state !is ConnectionState.Ready) return null
-        val deferred = CompletableDeferred<Int>()
+        val deferred = CompletableDeferred<Int?>()
         pendingTimeWrite = deferred
         if (!transport.writeTime(payload)) {
             pendingTimeWrite = null
@@ -451,6 +451,12 @@ class ConnectionController(
             }
         }
         return status
+    }
+
+    /** Resolves an in-flight time-write wait when the link can no longer answer. */
+    private fun clearPendingTimeWrite() {
+        pendingTimeWrite?.complete(null)
+        pendingTimeWrite = null
     }
 
     /**
@@ -652,6 +658,7 @@ class ConnectionController(
      */
     private fun recoverFromDeadLink(camera: PairedCamera) {
         linkReady = false
+        clearPendingTimeWrite()
         transport.disconnect()
         transport.close()
         currentDevice = null
@@ -666,6 +673,7 @@ class ConnectionController(
     fun disconnect() {
         session.requestDisconnect()
         session.updateWake(WakeIntent.NONE)
+        clearPendingTimeWrite()
         knockTimeoutJob?.cancel()
         knockTimeoutJob = null
         autoExtractFlow.cancel()
@@ -762,6 +770,8 @@ class ConnectionController(
     private fun handleDisconnected() {
         Log.d(TAG, "onEvent: Disconnected")
         linkReady = false
+        // A TIME acknowledgement will never arrive on a dead link.
+        clearPendingTimeWrite()
         if (bonding.isAwaitingBond) {
             Log.d(TAG, "Disconnected while waiting for classic bond - keeping state")
         } else if (hasManagedScan()) {
