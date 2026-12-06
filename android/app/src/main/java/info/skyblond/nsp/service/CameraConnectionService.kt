@@ -316,6 +316,13 @@ class CameraConnectionService : Service(), ConnectionController.Host {
             graceMillis = graceMs,
         )
 
+    override fun isAutoSendApproaching(): Boolean =
+        WakePolicy.isSendApproaching(
+            intervalMillis = settingsRepository.autoSendIntervalSeconds() * 1_000L,
+            lastSentMillis = sendCoordinator.lastSentAtMillis,
+            nowMillis = System.currentTimeMillis(),
+        )
+
     // -------------------------------------------------------------------------
     // Public commands (delegated to the pairing session)
     // -------------------------------------------------------------------------

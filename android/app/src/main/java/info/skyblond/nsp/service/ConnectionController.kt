@@ -77,6 +77,12 @@ class ConnectionController(
          * send still uses the strict due check.
          */
         fun isAutoSendDue(graceMs: Long): Boolean
+
+        /**
+         * True inside the lead window before the next automatic send. The reconnect
+         * scan then listens continuously instead of pausing between windows.
+         */
+        fun isAutoSendApproaching(): Boolean
     }
 
     private val scanController = ScanController(context, scope)
@@ -212,8 +218,19 @@ class ConnectionController(
 
     override fun onBatteryPaused() = session.onBatteryPaused()
 
-    override fun onScanCycleEnded(camera: PairedCamera, sawCameraInWindow: Boolean): ScanCycle =
-        session.onScanCycleEnded(sawCameraInWindow)
+    override fun onScanCycleEnded(camera: PairedCamera, sawCameraInWindow: Boolean): ScanCycle {
+        val cycle = session.onScanCycleEnded(sawCameraInWindow)
+        // With wake-in-sleep on, listen without the pause shortly before an
+        // automatic send is due so the sparse advertisement closest to the due
+        // time is not missed. A manual wake already rescans immediately, and an
+        // already-due send keeps the normal cycle so a silent camera does not
+        // keep the radio scanning at full duty.
+        return if (settings.wakeInDeepSleep() && host.isAutoSendApproaching()) {
+            cycle.copy(delayMs = 0L)
+        } else {
+            cycle
+        }
+    }
 
     override fun onScanUnavailable(camera: PairedCamera): ScanCycle? {
         if (session.onScanUnavailable(isWakeAuthorized()) == ScanUnavailableAction.FALLBACK_CONNECT) {

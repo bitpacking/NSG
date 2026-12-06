@@ -118,4 +118,64 @@ class WakePolicyTest {
             )
         )
     }
+
+    @Test
+    fun scanListensContinuouslyOnlyInsideTheLeadWindow() {
+        val interval = 60_000L
+        val lastSent = 1_000_000L
+        val dueAt = lastSent + interval
+        assertFalse(
+            WakePolicy.isSendApproaching(
+                intervalMillis = interval,
+                lastSentMillis = lastSent,
+                nowMillis = dueAt - WakePolicy.AUTO_WAKE_DUE_GRACE_MS - 1
+            )
+        )
+        assertTrue(
+            WakePolicy.isSendApproaching(
+                intervalMillis = interval,
+                lastSentMillis = lastSent,
+                nowMillis = dueAt - WakePolicy.AUTO_WAKE_DUE_GRACE_MS
+            )
+        )
+        assertTrue(
+            WakePolicy.isSendApproaching(
+                intervalMillis = interval,
+                lastSentMillis = lastSent,
+                nowMillis = dueAt - 1
+            )
+        )
+    }
+
+    @Test
+    fun theLeadWindowEndsWhenTheSendFallsDue() {
+        val interval = 60_000L
+        val lastSent = 1_000_000L
+        val dueAt = lastSent + interval
+        assertFalse(
+            WakePolicy.isSendApproaching(
+                intervalMillis = interval,
+                lastSentMillis = lastSent,
+                nowMillis = dueAt
+            )
+        )
+        assertFalse(
+            WakePolicy.isSendApproaching(
+                intervalMillis = interval,
+                lastSentMillis = lastSent,
+                nowMillis = dueAt + 1
+            )
+        )
+    }
+
+    @Test
+    fun neverSentDoesNotOpenTheLeadWindow() {
+        assertFalse(
+            WakePolicy.isSendApproaching(
+                intervalMillis = 60_000L,
+                lastSentMillis = 0L,
+                nowMillis = 1L
+            )
+        )
+    }
 }

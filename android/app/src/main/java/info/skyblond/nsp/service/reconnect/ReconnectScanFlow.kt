@@ -299,7 +299,7 @@ class ReconnectScanFlow(
                     cycle.attempt
                 )
             )
-        } else if (ScanPolicy.shouldLogRetryMiss(
+        } else if (cycle.delayMs > 0L && ScanPolicy.shouldLogRetryMiss(
                 cycle.attempt,
                 isSleeping = host.currentState() is ConnectionState.Sleeping
             )

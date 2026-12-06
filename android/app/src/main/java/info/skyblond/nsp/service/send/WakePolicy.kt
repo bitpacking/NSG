@@ -27,6 +27,23 @@ object WakePolicy {
         return nowMillis - lastSentMillis >= (intervalMillis - graceMillis).coerceAtLeast(0L)
     }
 
+    /**
+     * True inside the lead window before the next automatic send, but not once it
+     * is due. While this holds the reconnect scan listens without pausing so the
+     * sparse deep-sleep advertisement nearest the due time is not lost to a pause.
+     * After the due time the normal cycle resumes: the send is already late, and
+     * scanning at full duty forever would drain the phone when the camera is off.
+     */
+    fun isSendApproaching(
+        intervalMillis: Long,
+        lastSentMillis: Long,
+        nowMillis: Long,
+    ): Boolean {
+        if (lastSentMillis == 0L) return false
+        val dueAt = lastSentMillis + intervalMillis
+        return nowMillis >= dueAt - AUTO_WAKE_DUE_GRACE_MS && nowMillis < dueAt
+    }
+
     fun shouldWakeAutomatically(
         wakeInDeepSleep: Boolean,
         autoSendDue: Boolean,
