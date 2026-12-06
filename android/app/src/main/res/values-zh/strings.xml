@@ -154,6 +154,7 @@
     <string name="log_service_reconnect">服务重启，正在重连 %1$s</string>
     <string name="log_reconnect_scan_battery_paused">电量过低，已暂停重连扫描；充电或电量回升后自动恢复</string>
     <string name="log_camera_deep_sleep">相机处于休眠状态，暂不连接（开启「相机休眠时唤醒」可自动发送）</string>
+    <string name="log_camera_sleep_waiting">相机处于深度休眠，将在下次自动发送时唤醒</string>
     <string name="log_camera_wake_knock">相机深度休眠，正在短暂连接以唤醒（第 %1$d/%2$d 次）...</string>
     <string name="log_camera_quick_wake">相机支持快速唤醒，直接连接...</string>
     <string name="log_camera_wake_failed">相机在 %1$d 次唤醒尝试后仍未醒来，稍后重试</string>

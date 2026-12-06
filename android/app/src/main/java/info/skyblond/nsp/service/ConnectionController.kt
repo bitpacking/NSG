@@ -27,6 +27,7 @@ import info.skyblond.nsp.service.pairing.NikonHandshake
 import info.skyblond.nsp.service.pairing.PairingFlow
 import info.skyblond.nsp.service.reconnect.CameraSeenAction
 import info.skyblond.nsp.service.reconnect.ReconnectScanFlow
+import info.skyblond.nsp.service.send.WakePolicy
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -71,10 +72,11 @@ class ConnectionController(
         fun onCameraBattery(percent: Int)
 
         /**
-         * True when an automatic send is due (the auto-send interval has elapsed since
-         * the last send). Used to decide whether to wake a sleeping camera for it.
+         * True when an automatic send is due. [graceMs] lets a sleeping camera be woken
+         * shortly before the interval elapses so its link is ready in time; the actual
+         * send still uses the strict due check.
          */
-        fun isAutoSendDue(): Boolean
+        fun isAutoSendDue(graceMs: Long): Boolean
     }
 
     private val scanController = ScanController(context, scope)
@@ -276,7 +278,15 @@ class ConnectionController(
             when (session.onDeepSleep(isWakeAuthorized(), advertisement.quickWakeUp)) {
                 DeepSleepAction.STAY_SLEEPING -> {
                     if (!wasSleeping) {
-                        host.log(context.getString(R.string.log_camera_deep_sleep))
+                        host.log(
+                            context.getString(
+                                if (settings.wakeInDeepSleep()) {
+                                    R.string.log_camera_sleep_waiting
+                                } else {
+                                    R.string.log_camera_deep_sleep
+                                }
+                            )
+                        )
                     }
                     return CameraSeenAction.KEEP_SCANNING
                 }
@@ -585,7 +595,10 @@ class ConnectionController(
     /** True when a pending wake authorises connecting without an advertisement. */
     private fun isWakeAuthorized(): Boolean =
         session.isManualWake || session.wakeInProgress ||
-            session.shouldAutoWake(settings.wakeInDeepSleep(), host.isAutoSendDue())
+            session.shouldAutoWake(
+                settings.wakeInDeepSleep(),
+                host.isAutoSendDue(WakePolicy.AUTO_WAKE_DUE_GRACE_MS)
+            )
 
     /**
      * Restarts the reconnect scan after the link unexpectedly dropped (camera powered

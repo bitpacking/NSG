@@ -61,4 +61,61 @@ class WakePolicyTest {
             )
         )
     }
+
+    @Test
+    fun graceAllowsAWakeShortlyBeforeTheIntervalElapses() {
+        val interval = 60_000L
+        val lastSent = 1_000_000L
+        val dueAt = lastSent + interval
+        assertTrue(
+            WakePolicy.isSendDueWithin(
+                intervalMillis = interval,
+                lastSentMillis = lastSent,
+                nowMillis = dueAt - WakePolicy.AUTO_WAKE_DUE_GRACE_MS,
+                graceMillis = WakePolicy.AUTO_WAKE_DUE_GRACE_MS
+            )
+        )
+        assertFalse(
+            WakePolicy.isSendDueWithin(
+                intervalMillis = interval,
+                lastSentMillis = lastSent,
+                nowMillis = dueAt - WakePolicy.AUTO_WAKE_DUE_GRACE_MS - 1,
+                graceMillis = WakePolicy.AUTO_WAKE_DUE_GRACE_MS
+            )
+        )
+    }
+
+    @Test
+    fun zeroGraceKeepsTheStrictDueCheck() {
+        val interval = 60_000L
+        val lastSent = 1_000_000L
+        assertFalse(
+            WakePolicy.isSendDueWithin(
+                intervalMillis = interval,
+                lastSentMillis = lastSent,
+                nowMillis = lastSent + interval - 1,
+                graceMillis = 0L
+            )
+        )
+        assertTrue(
+            WakePolicy.isSendDueWithin(
+                intervalMillis = interval,
+                lastSentMillis = lastSent,
+                nowMillis = lastSent + interval,
+                graceMillis = 0L
+            )
+        )
+    }
+
+    @Test
+    fun neverSentIsAlwaysDue() {
+        assertTrue(
+            WakePolicy.isSendDueWithin(
+                intervalMillis = 60_000L,
+                lastSentMillis = 0L,
+                nowMillis = 1L,
+                graceMillis = WakePolicy.AUTO_WAKE_DUE_GRACE_MS
+            )
+        )
+    }
 }

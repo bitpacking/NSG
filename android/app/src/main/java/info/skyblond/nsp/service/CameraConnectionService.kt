@@ -29,6 +29,7 @@ import info.skyblond.nsp.service.connection.ConnectionState
 import info.skyblond.nsp.service.send.SendCoordinator
 import info.skyblond.nsp.service.send.SendFailure
 import info.skyblond.nsp.service.send.SendReason
+import info.skyblond.nsp.service.send.WakePolicy
 import info.skyblond.nsp.service.tile.SendNowTileState
 import info.skyblond.nsp.ui.fixAgeText
 import java.time.Instant
@@ -221,7 +222,7 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         // A manual wake, or an auto wake that was due when the camera was sleeping,
         // must send right away: the minimum-age check only protects plain catch-up.
         val reason = sendCoordinator.onLinkReady(
-            autoSendDue = isAutoSendDue(),
+            autoSendDue = isAutoSendDue(graceMs = 0L),
             autoWakeEnabled = settingsRepository.wakeInDeepSleep()
         )
         if (reason == null) {
@@ -307,12 +308,13 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         refreshNotification()
     }
 
-    override fun isAutoSendDue(): Boolean {
-        val intervalMs = settingsRepository.autoSendIntervalSeconds() * 1_000L
-        val lastSent = sendCoordinator.lastSentAtMillis
-        return lastSent == 0L ||
-            System.currentTimeMillis() - lastSent >= intervalMs
-    }
+    override fun isAutoSendDue(graceMs: Long): Boolean =
+        WakePolicy.isSendDueWithin(
+            intervalMillis = settingsRepository.autoSendIntervalSeconds() * 1_000L,
+            lastSentMillis = sendCoordinator.lastSentAtMillis,
+            nowMillis = System.currentTimeMillis(),
+            graceMillis = graceMs,
+        )
 
     // -------------------------------------------------------------------------
     // Public commands (delegated to the pairing session)
@@ -642,7 +644,14 @@ class CameraConnectionService : Service(), ConnectionController.Host {
             while (isActive) {
                 // Read each cycle so a changed interval applies on the next round.
                 val intervalMs = settingsRepository.autoSendIntervalSeconds() * 1_000L
-                delay(intervalMs)
+                // A link can become ready shortly before the next send is due, for
+                // example after waking a sleeping camera. Wait only until due, or the
+                // send would slip by a whole interval after that early connection.
+                // An already-due send keeps the full interval so a failed attempt is
+                // not retried in a tight loop.
+                val dueIn = sendCoordinator.lastSentAtMillis + intervalMs -
+                    System.currentTimeMillis()
+                delay(if (dueIn > 0L) dueIn.coerceAtMost(intervalMs) else intervalMs)
                 val minAgeMs = (intervalMs - KEEP_ALIVE_MIN_AGE_MARGIN_MS).coerceAtLeast(1_000L)
                 if (state.value == ConnectionState.Ready &&
                     System.currentTimeMillis() - sendCoordinator.lastSentAtMillis > minAgeMs
