@@ -64,7 +64,7 @@ The app auto-generates a device name in SnapBridge's exact format (`Android_<mod
 
 ### 1. Install
 
-Download `nsg.apk` from [Releases](https://github.com/bitpacking/nsg/releases). On first launch, allow:
+Download the APK (`NSG-v<version>-release.apk`) from [Releases](https://github.com/bitpacking/nsg/releases). On first launch, allow:
 
 - Location permission, including background location;
 - Bluetooth permission (to connect);
@@ -187,17 +187,18 @@ Release APKs are built and published by GitHub Actions.
 
 - Pushing a tag matching `v*` triggers `.github/workflows/release.yml`.
 - The workflow decodes the release keystore from repository secrets (the keystore itself is never committed) and runs `./gradlew assembleRelease`, which signs the APK via `signingConfigs.release` fed by `KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` env vars. Signing is enabled only when `NSG_SIGN_RELEASE=true` (set by the release workflow's job env, so other CI jobs and fork PRs without secrets still build unsigned).
-- The signed `app-release.apk` is verified with `apksigner verify` and `zipalign -c`, renamed to `nsg.apk`, and attached to the GitHub Release for that tag.
+- Gradle names the release APK `NSG-v<version>-release.apk`; the workflow verifies it with `apksigner verify` and `zipalign -c` and attaches it to the GitHub Release for that tag.
 
-Local `assembleRelease` builds are always unsigned (`app-release-unsigned.apk`) by design — no keystore setup needed, any clean checkout builds. Unsigned APKs cannot be installed directly (`adb install` rejects them); to smoke-test a local release build, sign it yourself:
+Local `assembleRelease` builds are always unsigned by design — no keystore setup needed, any clean checkout builds. Every APK is named `NSG-v<version>-<buildType>.apk` (e.g. `NSG-v1.2.2-release.apk`, `NSG-v1.2.2-debug.apk`), so a local release build keeps `-release` in its name but remains unsigned until you sign it. Unsigned APKs cannot be installed directly (`adb install` rejects them); to smoke-test a local release build, sign it yourself:
 
 **Option A — sign the unsigned APK with your own keystore**
 
 ```bash
 cd android
 ./gradlew assembleRelease
-# -> app/build/outputs/apk/release/app-release-unsigned.apk
-zipalign -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk app-aligned.apk
+VERSION=$(grep -m1 -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+APK="app/build/outputs/apk/release/NSG-v${VERSION}-release.apk"
+zipalign -p -f 4 "$APK" app-aligned.apk
 apksigner sign --ks /path/to/your.keystore --ks-pass pass:STOREPASS --ks-key-alias ALIAS --key-pass pass:KEYPASS --out nsg-local.apk app-aligned.apk
 apksigner verify --print-certs nsg-local.apk
 adb install nsg-local.apk
@@ -213,7 +214,7 @@ keytool -genkeypair -keystore /tmp/test.keystore -alias test -keyalg RSA -keysiz
 cd android
 NSG_SIGN_RELEASE=true KEYSTORE_PATH=/tmp/test.keystore KEYSTORE_PASSWORD=test123 KEY_ALIAS=test KEY_PASSWORD=test123 \
   ./gradlew assembleRelease
-# -> app/build/outputs/apk/release/app-release.apk (signed)
+# -> app/build/outputs/apk/release/NSG-v<version>-release.apk (signed)
 ```
 
 Manually dispatched workflow runs (`workflow_dispatch`) also build, verify, and sign, but upload the APK as a workflow artifact instead of publishing a GitHub Release.
@@ -233,4 +234,4 @@ Configure these in **Settings -> Secrets and variables -> Actions**. If any are 
 
 1. Bump `versionCode`/`versionName` in `app/build.gradle.kts`.
 2. Create and push a tag: `git tag v1.0.1 && git push origin v1.0.1`.
-3. Download the signed `nsg.apk` from the generated GitHub Release.
+3. Download the signed `NSG-v<version>-release.apk` from the generated GitHub Release.

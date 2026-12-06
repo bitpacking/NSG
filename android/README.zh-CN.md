@@ -190,17 +190,18 @@ Release APK 由 GitHub Actions 自动构建并发布。
 
 - 推送形如 `v*` 的 tag 会触发 `.github/workflows/release.yml`。
 - 工作流从仓库 secrets 还原 release keystore（密钥本身不进 git），再运行 `./gradlew assembleRelease`：仅当 `NSG_SIGN_RELEASE=true` 时（由 release 工作流的 job env 设置，其他 CI 任务及无 secrets 的 fork PR 仍构建为未签名包）通过 `KEYSTORE_PATH` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` 环境变量经 `signingConfigs.release` 完成签名。
-- 签名后的 `app-release.apk` 经 `apksigner verify` 与 `zipalign -c` 校验后重命名为 `nsg.apk`，附加到该 tag 的 GitHub Release。
+- Gradle 直接以 `NSG-v<版本号>-release.apk` 命名 release APK，工作流用 `apksigner verify` 与 `zipalign -c` 校验后附加到该 tag 的 GitHub Release。
 
-本地 `assembleRelease` 构建恒为未签名（`app-release-unsigned.apk`），这是有意为之：无需任何 keystore 配置，任何干净 checkout 都能直接构建。未签名 APK 不能直接安装（`adb install` 会拒绝）；要在本地冒烟测试 release 构建，请自行签名：
+本地 `assembleRelease` 构建恒为未签名，这是有意为之：无需任何 keystore 配置，任何干净 checkout 都能直接构建。所有 APK 统一命名为 `NSG-v<版本号>-<构建类型>.apk`（如 `NSG-v1.2.2-release.apk`、`NSG-v1.2.2-debug.apk`），因此本地 release 包虽带 `-release` 后缀，内容仍是未签名包，签名后才能安装。未签名 APK 不能直接安装（`adb install` 会拒绝）；要在本地冒烟测试 release 构建，请自行签名：
 
 **方案 A — 用自己的 keystore 给未签名 APK 签名**
 
 ```bash
 cd android
 ./gradlew assembleRelease
-# -> app/build/outputs/apk/release/app-release-unsigned.apk
-zipalign -p -f 4 app/build/outputs/apk/release/app-release-unsigned.apk app-aligned.apk
+VERSION=$(grep -m1 -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+APK="app/build/outputs/apk/release/NSG-v${VERSION}-release.apk"
+zipalign -p -f 4 "$APK" app-aligned.apk
 apksigner sign --ks /path/to/your.keystore --ks-pass pass:STOREPASS --ks-key-alias ALIAS --key-pass pass:KEYPASS --out nsg-local.apk app-aligned.apk
 apksigner verify --print-certs nsg-local.apk
 adb install nsg-local.apk
@@ -216,7 +217,7 @@ keytool -genkeypair -keystore /tmp/test.keystore -alias test -keyalg RSA -keysiz
 cd android
 NSG_SIGN_RELEASE=true KEYSTORE_PATH=/tmp/test.keystore KEYSTORE_PASSWORD=test123 KEY_ALIAS=test KEY_PASSWORD=test123 \
   ./gradlew assembleRelease
-# -> app/build/outputs/apk/release/app-release.apk（已签名）
+# -> app/build/outputs/apk/release/NSG-v<版本号>-release.apk（已签名）
 ```
 
 手动触发的工作流（`workflow_dispatch`）同样会构建、校验并签名，但产物以上传 workflow artifact 的形式提供，而不会发布 GitHub Release。
@@ -236,5 +237,5 @@ NSG_SIGN_RELEASE=true KEYSTORE_PATH=/tmp/test.keystore KEYSTORE_PASSWORD=test123
 
 1. 在 `app/build.gradle.kts` 中递增 `versionCode`/`versionName`。
 2. 打 tag 并推送：`git tag v1.0.1 && git push origin v1.0.1`。
-3. 从生成的 GitHub Release 下载签名好的 `nsg.apk`。
+3. 从生成的 GitHub Release 下载签名好的 `NSG-v<版本号>-release.apk`。
 
