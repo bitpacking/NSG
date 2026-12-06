@@ -63,7 +63,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon
-      - name: Verify and rename signed APK
+      - name: Verify signed APK
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
         run: |
@@ -90,8 +90,9 @@ jobs:
           fi
           "$APKSIGNER" verify --print-certs "$SIGNED_APK"
           "$ZIPALIGN" -c 4 "$SIGNED_APK"
-          APK_NAME="$(basename "$SIGNED_APK")"
-          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          # Paths handed to upload-artifact and action-gh-release are resolved
+          # from the workspace root, so export the full relative path.
+          echo "APK_PATH=$SIGNED_APK" >> "$GITHUB_ENV"
           rm -f "$KEYSTORE_PATH"
       - name: Clean up keystore (always)
         if: always()
@@ -103,10 +104,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nsg-apk
-          path: ${{ env.APK_NAME }}
+          path: ${{ env.APK_PATH }}
       - name: Publish to GitHub Releases
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.APK_NAME }}
+          files: ${{ env.APK_PATH }}
           generate_release_notes: true
