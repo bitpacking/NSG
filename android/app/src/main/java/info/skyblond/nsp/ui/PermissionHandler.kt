@@ -188,7 +188,7 @@ fun BackgroundLocationPrompt(onDismiss: () -> Unit) {
     )
 }
 
-private fun appDetailsSettingsIntent(context: Context): Intent =
+internal fun appDetailsSettingsIntent(context: Context): Intent =
     Intent(
         Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
         Uri.fromParts("package", context.packageName, null)

@@ -40,7 +40,7 @@
     <string name="bt_open_settings">打开蓝牙设置</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_name">相机连接</string>
+    <string name="notification_channel_name">运行状态</string>
     <string name="notification_channel_description">保持与尼康相机的连接</string>
     <string name="notification_title_last_sent">最后发送：%1$s</string>
     <string name="notification_title_never_sent">尚未发送</string>
@@ -57,8 +57,32 @@
     <string name="events_empty">暂无日志</string>
     <string name="cd_more">更多</string>
     <string name="cd_back">返回</string>
-    <string name="battery_exempt">电池优化：已允许后台运行</string>
-    <string name="battery_not_exempt">电池优化：未允许，点此设置</string>
+    <!-- Background checks -->
+    <string name="menu_background_check">后台运行检查</string>
+    <string name="background_check_title">后台运行检查</string>
+    <string name="background_check_section">系统设置</string>
+    <string name="background_check_footer">部分项目需要在系统页面中修改，返回后状态会自动刷新。</string>
+    <string name="background_check_notifications_title">通知</string>
+    <string name="background_check_notifications_ok">已开启</string>
+    <string name="background_check_notifications_missing">已关闭</string>
+    <string name="background_check_notifications_hint">常驻通知用于显示和控制后台服务。</string>
+    <string name="background_check_location_title">后台定位</string>
+    <string name="background_check_location_ok">已允许</string>
+    <string name="background_check_location_missing">未允许</string>
+    <string name="background_check_location_hint">请将位置权限设置为“始终允许”，以便应用在后台时也能获取定位。</string>
+    <string name="background_check_battery_title">电池优化</string>
+    <string name="background_check_battery_ok">未优化</string>
+    <string name="background_check_battery_missing">已优化</string>
+    <string name="background_check_battery_hint">请将应用设为不受电池优化限制，避免系统停止连接服务。</string>
+    <string name="background_check_restriction_title">后台限制</string>
+    <string name="background_check_restriction_ok">未受限</string>
+    <string name="background_check_restriction_missing">已受限</string>
+    <string name="background_check_restriction_hint">请在应用详情中允许无限制后台运行。部分设备没有此开关。</string>
+    <string name="background_check_oem_section">可能需要的设置</string>
+    <string name="background_check_autostart_title">自启动</string>
+    <string name="background_check_autostart_hint">设置路径一般为“设置 → 应用 → 自启动”，在此页面设置允许本应用自启动。</string>
+    <string name="background_check_power_title">耗电管理</string>
+    <string name="background_check_power_hint">设置路径一般位于“应用详情 → 耗电管理 → 耗电行为控制”或“设置 → 电池”菜单下，请选择“完全允许后台行为”。</string>
     <string name="section_my_camera">我的相机</string>
     <string name="section_gnss_position">GNSS 定位</string>
     <string name="camera_none_selected">未选择相机</string>

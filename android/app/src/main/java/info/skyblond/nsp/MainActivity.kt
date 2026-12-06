@@ -85,6 +85,7 @@ import info.skyblond.nsp.service.CameraConnectionService
 import info.skyblond.nsp.service.connection.ConnectionState
 import info.skyblond.nsp.service.GpsState
 import info.skyblond.nsp.service.LogEntry
+import info.skyblond.nsp.ui.BackgroundCheckPage
 import info.skyblond.nsp.ui.BackgroundLocationPrompt
 import info.skyblond.nsp.ui.BluetoothEnableGate
 import info.skyblond.nsp.ui.DiscoveredCameraDialog
@@ -94,6 +95,8 @@ import info.skyblond.nsp.ui.RequiredPermissions
 import info.skyblond.nsp.ui.SavedCameraDialog
 import info.skyblond.nsp.ui.TimeSyncHint
 import info.skyblond.nsp.ui.UNKNOWN_VALUE
+import info.skyblond.nsp.ui.batteryOptimizationFallbackIntent
+import info.skyblond.nsp.ui.batteryOptimizationIntent
 import info.skyblond.nsp.ui.fixAgeText
 import info.skyblond.nsp.ui.formatAccuracy
 import info.skyblond.nsp.ui.formatAltitude
@@ -271,19 +274,7 @@ private fun MainScreen(
     }
     var showAdvancedSettingsPage by remember { mutableStateOf(false) }
     var showLogsPage by remember { mutableStateOf(false) }
-    val powerManager = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-    val batteryExempt = powerManager.isIgnoringBatteryOptimizations(context.packageName)
-    val onBatteryClick = {
-        val intent = Intent(
-            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-            Uri.parse("package:${context.packageName}")
-        )
-        try {
-            context.startActivity(intent)
-        } catch (_: Exception) {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-        }
-    }
+    var showBackgroundCheckPage by remember { mutableStateOf(false) }
     val onSpoofNameChange: (String) -> Unit = { value ->
         val sanitized = value.filter { c -> c.code < 128 }.take(32)
         spoofName = sanitized
@@ -302,14 +293,10 @@ private fun MainScreen(
         if (!permissionsGranted) return@LaunchedEffect
         val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
         if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
-            val intent = Intent(
-                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:${context.packageName}")
-            )
             try {
-                context.startActivity(intent)
+                context.startActivity(batteryOptimizationIntent(context))
             } catch (_: Exception) {
-                context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                context.startActivity(batteryOptimizationFallbackIntent())
             }
         }
     }
@@ -333,9 +320,10 @@ private fun MainScreen(
     val timeSyncEnabled = uiState.connectionState is ConnectionState.Ready
 
     // BackHandler: the system back key returns from a sub-page to the main screen
-    BackHandler(enabled = showAdvancedSettingsPage || showLogsPage) {
+    BackHandler(enabled = showAdvancedSettingsPage || showLogsPage || showBackgroundCheckPage) {
         showAdvancedSettingsPage = false
         showLogsPage = false
+        showBackgroundCheckPage = false
     }
 
     if (showAdvancedSettingsPage) {
@@ -391,9 +379,13 @@ private fun MainScreen(
         return
     }
 
+    if (showBackgroundCheckPage) {
+        BackgroundCheckPage(onBack = { showBackgroundCheckPage = false })
+        return
+    }
+
     val titleRow: @Composable () -> Unit = {
         TitleRow(
-            batteryExempt = batteryExempt,
             connected = connected,
             connectionInProgress = connectionInProgress,
             pairingButtonsEnabled = pairingButtonsEnabled,
@@ -402,7 +394,7 @@ private fun MainScreen(
             onConnectClicked = { viewModel.onConnectClicked() },
             onSyncTimeClicked = { viewModel.onSyncTimeClicked() },
             onDisconnectClicked = { viewModel.onDisconnectClicked() },
-            onBatteryClick = onBatteryClick,
+            onOpenBackgroundCheck = { showBackgroundCheckPage = true },
             onOpenLogs = { showLogsPage = true },
             onOpenAdvanced = { showAdvancedSettingsPage = true },
             onExit = onExit
@@ -891,7 +883,6 @@ private fun LogsPage(events: List<LogEntry>, onBack: () -> Unit) {
 
 @Composable
 private fun TitleRow(
-    batteryExempt: Boolean,
     connected: Boolean,
     connectionInProgress: Boolean,
     pairingButtonsEnabled: Boolean,
@@ -900,7 +891,7 @@ private fun TitleRow(
     onConnectClicked: () -> Unit,
     onSyncTimeClicked: () -> Unit,
     onDisconnectClicked: () -> Unit,
-    onBatteryClick: () -> Unit,
+    onOpenBackgroundCheck: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenAdvanced: () -> Unit,
     onExit: () -> Unit
@@ -970,20 +961,10 @@ private fun TitleRow(
                     }
                 )
                 DropdownMenuItem(
-                    text = {
-                        Text(
-                            stringResource(
-                                if (batteryExempt) {
-                                    R.string.battery_exempt
-                                } else {
-                                    R.string.battery_not_exempt
-                                }
-                            )
-                        )
-                    },
+                    text = { Text(stringResource(R.string.menu_background_check)) },
                     onClick = {
                         menuOpen = false
-                        onBatteryClick()
+                        onOpenBackgroundCheck()
                     }
                 )
                 DropdownMenuItem(
@@ -1133,7 +1114,7 @@ private fun packageVersionName(context: Context): String =
     }.getOrNull().orEmpty()
 
 @Composable
-private fun SettingsSectionCard(
+internal fun SettingsSectionCard(
     title: String,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
@@ -1235,7 +1216,7 @@ private fun ScanPauseBatteryRow(
 }
 
 @Composable
-private fun SettingHint(text: String) {
+internal fun SettingHint(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,

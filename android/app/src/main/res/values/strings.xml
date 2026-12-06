@@ -42,7 +42,7 @@
     <string name="bt_open_settings">Open Bluetooth settings</string>
 
     <!-- Notifications -->
-    <string name="notification_channel_name">Camera connection</string>
+    <string name="notification_channel_name">Running status</string>
     <string name="notification_channel_description">Keeps the connection to your Nikon camera</string>
     <string name="notification_title_last_sent">Last sent %1$s</string>
     <string name="notification_title_never_sent">Not sent yet</string>
@@ -59,8 +59,32 @@
     <string name="events_empty">No logs</string>
     <string name="cd_more">More</string>
     <string name="cd_back">Back</string>
-    <string name="battery_exempt">Battery optimization: allowed to run in background</string>
-    <string name="battery_not_exempt">Battery optimization: not allowed - tap to set</string>
+    <!-- Background checks -->
+    <string name="menu_background_check">Background checks</string>
+    <string name="background_check_title">Background checks</string>
+    <string name="background_check_section">System settings</string>
+    <string name="background_check_footer">Some items can only be changed on system screens. Status refreshes when you return.</string>
+    <string name="background_check_notifications_title">Notifications</string>
+    <string name="background_check_notifications_ok">Enabled</string>
+    <string name="background_check_notifications_missing">Disabled</string>
+    <string name="background_check_notifications_hint">The persistent notification shows and controls the background service.</string>
+    <string name="background_check_location_title">Background location</string>
+    <string name="background_check_location_ok">Allowed</string>
+    <string name="background_check_location_missing">Not allowed</string>
+    <string name="background_check_location_hint">Set location access to “Allow all the time” so scheduled sends can get a fix in the background.</string>
+    <string name="background_check_battery_title">Battery optimization</string>
+    <string name="background_check_battery_ok">Exempt</string>
+    <string name="background_check_battery_missing">Optimized</string>
+    <string name="background_check_battery_hint">Exempt the app from battery optimization so the system does not stop the connection service.</string>
+    <string name="background_check_restriction_title">Background restriction</string>
+    <string name="background_check_restriction_ok">Not restricted</string>
+    <string name="background_check_restriction_missing">Restricted</string>
+    <string name="background_check_restriction_hint">Allow unrestricted background usage in the app’s system settings. Some devices do not have this switch.</string>
+    <string name="background_check_oem_section">Additional settings</string>
+    <string name="background_check_autostart_title">Auto-start</string>
+    <string name="background_check_autostart_hint">The path is usually “Settings → Apps → Auto-start”; allow this app on that page.</string>
+    <string name="background_check_power_title">Power management</string>
+    <string name="background_check_power_hint">The path is usually “App details → Power management → Power behavior” or under “Settings → Battery”; choose “Allow full background activity”.</string>
     <string name="section_my_camera">My Camera</string>
     <string name="section_gnss_position">GNSS Position</string>
     <string name="camera_none_selected">No camera selected</string>
