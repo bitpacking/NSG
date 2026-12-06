@@ -83,6 +83,8 @@ Background location permission: without it, the app cannot obtain a location whe
 4. On success it connects and the status becomes "Ready";
 5. Afterwards use "Connect Saved" for quick connects — switching with SnapBridge needs **no pairing deletion**.
 
+> If you run into connection problems, try deleting the pairing record on the camera and unpairing the camera in your phone's Bluetooth settings before reconnecting.
+
 ### 3. Brand-new camera
 
 Tap "Pair New Camera", select it, and confirm the system Bluetooth pairing dialog.
@@ -163,13 +165,19 @@ The camera's Bluetooth options also include something like "send while camera is
     * Adds feedback for the camera clock calibration.
     * Miscellaneous improvements and fixes.
 
+- v1.2.2
+    * Adds an immediate GNSS update after connecting, configurable in Settings.
+    * Pairs as a new device when SnapBridge is not installed (the camera must be on its connect-to-new-device screen).
+    * Improves waking a sleeping camera.
+    * Miscellaneous improvements.
+
 ## Known issues
 
 - Currently only Bluetooth-mode support is implemented: Z-mount mirrorless cameras and some last-generation DSLRs with Bluetooth (D850).
 - **Do not clear SnapBridge's data or reinstall it**: it would generate a new device identity and you'd need to re-run the auto-recovery;
 - Nikon camera LCD has a firmware-level bug displaying fractional minutes (e.g. `51.002'` shown as `51.2'`), but the EXIF coordinates written to photos are correct (see the original project).
 - ~~The app has no custom icon~~ — the author is too lazy to make one 😋. If you would like to contribute one, please open an [issue](https://github.com/HowenXu/nsg/issues).
-- DSLRs are slow to be found by BLE scanning for a long while after waking from sleep.
+- ~~DSLRs are slow to be found by BLE scanning for a long while after falling asleep.~~ After entering sleep the camera goes silent immediately and only starts advertising again, in bursts, after some time.
 
 ## Release builds (CI)
 
