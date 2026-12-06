@@ -132,9 +132,11 @@ class ConnectionController(
 
     override fun currentControllerName(): String = session.controllerName
 
-    // Derived from the session intent rather than the shared flow: a PairNew link must
-    // not be mistaken for a candidate test just because an extraction is still winding down.
-    override fun isAutoExtracting(): Boolean = session.intent is ConnectIntent.AutoExtract
+    // Candidate links run under the Reconnect intent (see useAutoExtractCandidate), so
+    // the intent alone cannot identify them; a PairNew link must not be mistaken for a
+    // candidate test just because an extraction is still winding down.
+    override fun isAutoExtracting(): Boolean =
+        autoExtractFlow.isActive && session.intent is ConnectIntent.Reconnect
 
     override fun currentReconnectRetryCount(): Int = session.retriesUsed
 
