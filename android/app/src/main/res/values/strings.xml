@@ -113,6 +113,8 @@
     <string name="settings_section_scan_battery">Bluetooth scanning &amp; battery</string>
     <string name="wake_in_deep_sleep_label">Wake camera from sleep</string>
     <string name="wake_in_deep_sleep_support">When off, a sleeping camera is left alone until you send manually. When on, the camera is woken at the auto-send interval.</string>
+    <string name="send_on_connect_label">Send on connect</string>
+    <string name="send_on_connect_support">When on, every newly connected camera is updated right away, even before the auto-send interval elapses.</string>
     <string name="scan_pause_battery_label">Pause reconnect scanning below</string>
     <string name="scan_pause_battery_support">While disconnected, reconnect scanning pauses below this battery level and resumes when charging or back above it.</string>
     <string name="scan_pause_battery_off">Off</string>
@@ -136,6 +138,7 @@
     <string name="log_not_ready_cannot_send_gps">Not ready - cannot send GNSS</string>
     <string name="log_gps_sent_manual_coords">GNSS sent manually (%1$.5f, %2$.5f)</string>
     <string name="log_gps_sent_auto_coords">GNSS sent automatically (%1$.5f, %2$.5f)</string>
+    <string name="log_gps_sent_on_connect_coords">GNSS sent on connect (%1$.5f, %2$.5f)</string>
     <string name="log_gps_send_failed_no_fix">No fix; GNSS not sent</string>
     <string name="log_removed_startup_default">Removed %1$s as the startup default</string>
     <string name="log_set_startup_default">Set %1$s as the startup default</string>

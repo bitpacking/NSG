@@ -111,6 +111,8 @@
     <string name="settings_section_scan_battery">蓝牙扫描与电量</string>
     <string name="wake_in_deep_sleep_label">相机休眠时唤醒</string>
     <string name="wake_in_deep_sleep_support">关闭时，相机休眠期间不会被连接，直到你手动发送；打开时，会按自动发送间隔唤醒相机。</string>
+    <string name="send_on_connect_label">连接后立即发送</string>
+    <string name="send_on_connect_support">打开后，相机每次连接都会立即更新一次坐标，即使自动发送间隔尚未到。</string>
     <string name="scan_pause_battery_label">低于此电量暂停重连扫描</string>
     <string name="scan_pause_battery_support">未连接时，电量低于此值将暂停重连扫描；充电或电量回升后自动恢复。</string>
     <string name="scan_pause_battery_off">关闭</string>
@@ -133,6 +135,7 @@
     <string name="log_not_ready_cannot_send_gps">未就绪 - 无法发送 GNSS</string>
     <string name="log_gps_sent_manual_coords">已手动发送 GNSS (%1$.5f, %2$.5f)</string>
     <string name="log_gps_sent_auto_coords">已自动发送 GNSS (%1$.5f, %2$.5f)</string>
+    <string name="log_gps_sent_on_connect_coords">已发送 GNSS（连接后）(%1$.5f, %2$.5f)</string>
     <string name="log_gps_send_failed_no_fix">暂无定位，未发送 GNSS</string>
     <string name="log_removed_startup_default">已取消 %1$s 的启动默认连接</string>
     <string name="log_set_startup_default">已将 %1$s 设为启动时默认连接</string>

@@ -226,6 +226,7 @@ private fun MainScreen(
     var autoSendIntervalSeconds by remember { mutableStateOf(settingsRepo.autoSendIntervalSeconds()) }
     var scanPauseBatteryPercent by remember { mutableStateOf(settingsRepo.scanPauseBatteryThreshold()) }
     var wakeInDeepSleep by remember { mutableStateOf(settingsRepo.wakeInDeepSleep()) }
+    var sendOnConnect by remember { mutableStateOf(settingsRepo.sendOnConnect()) }
     var notificationExitButton by remember { mutableStateOf(settingsRepo.notificationExitButtonEnabled()) }
     var chimeSoundUri by remember { mutableStateOf(settingsRepo.chimeSoundUri()) }
     val chimeSoundName = remember(chimeSoundUri) {
@@ -364,6 +365,11 @@ private fun MainScreen(
                 wakeInDeepSleep = enabled
                 settingsRepo.setWakeInDeepSleep(enabled)
                 viewModel.onWakeInDeepSleepChanged()
+            },
+            sendOnConnect = sendOnConnect,
+            onSendOnConnectChange = { enabled ->
+                sendOnConnect = enabled
+                settingsRepo.setSendOnConnect(enabled)
             },
             notificationExitButton = notificationExitButton,
             onNotificationExitButtonChange = { enabled ->
@@ -1008,6 +1014,8 @@ private fun AdvancedSettingsPage(
     onScanPauseBatteryChange: (Int) -> Unit,
     wakeInDeepSleep: Boolean,
     onWakeInDeepSleepChange: (Boolean) -> Unit,
+    sendOnConnect: Boolean,
+    onSendOnConnectChange: (Boolean) -> Unit,
     notificationExitButton: Boolean,
     onNotificationExitButtonChange: (Boolean) -> Unit,
     onBack: () -> Unit
@@ -1055,6 +1063,12 @@ private fun AdvancedSettingsPage(
                 AutoSendIntervalRow(
                     selectedSeconds = autoSendIntervalSeconds,
                     onSelected = onAutoSendIntervalChange,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                HorizontalDivider()
+                SendOnConnectSettingRow(
+                    enabled = sendOnConnect,
+                    onEnabledChange = onSendOnConnectChange,
                     modifier = Modifier.fillMaxWidth()
                 )
                 HorizontalDivider()
@@ -1263,6 +1277,27 @@ private fun WakeInDeepSleepSettingRow(
                 style = MaterialTheme.typography.bodyLarge
             )
             SettingHint(stringResource(R.string.wake_in_deep_sleep_support))
+        }
+        Switch(checked = enabled, onCheckedChange = onEnabledChange)
+    }
+}
+
+@Composable
+private fun SendOnConnectSettingRow(
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.send_on_connect_label),
+                style = MaterialTheme.typography.bodyLarge
+            )
+            SettingHint(stringResource(R.string.send_on_connect_support))
         }
         Switch(checked = enabled, onCheckedChange = onEnabledChange)
     }

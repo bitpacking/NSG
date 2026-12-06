@@ -219,11 +219,13 @@ class CameraConnectionService : Service(), ConnectionController.Host {
 
     override fun onSessionReady() {
         startKeepAlive()
-        // A manual wake, or an auto wake that was due when the camera was sleeping,
-        // must send right away: the minimum-age check only protects plain catch-up.
+        // A manual wake, an auto wake that was due when the camera was sleeping, or
+        // an enabled send-on-connect must send right away: the minimum-age check only
+        // protects the plain catch-up and send-on-connect paths.
         val reason = sendCoordinator.onLinkReady(
             autoSendDue = isAutoSendDue(graceMs = 0L),
-            autoWakeEnabled = settingsRepository.wakeInDeepSleep()
+            autoWakeEnabled = settingsRepository.wakeInDeepSleep(),
+            sendOnConnect = settingsRepository.sendOnConnect(),
         )
         if (reason == null) {
             clearPendingWakeFix()
@@ -285,8 +287,11 @@ class CameraConnectionService : Service(), ConnectionController.Host {
         pendingSendCoords?.let { (lat, lon) ->
             logEvent(
                 getString(
-                    if (reason == SendReason.MANUAL) R.string.log_gps_sent_manual_coords
-                    else R.string.log_gps_sent_auto_coords,
+                    when (reason) {
+                        SendReason.MANUAL -> R.string.log_gps_sent_manual_coords
+                        SendReason.ON_CONNECT -> R.string.log_gps_sent_on_connect_coords
+                        else -> R.string.log_gps_sent_auto_coords
+                    },
                     lat,
                     lon
                 )

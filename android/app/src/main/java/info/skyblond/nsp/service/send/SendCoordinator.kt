@@ -1,7 +1,7 @@
 package info.skyblond.nsp.service.send
 
 /** Why a GEO payload is being sent. */
-enum class SendReason { MANUAL, AUTO, CATCH_UP }
+enum class SendReason { MANUAL, AUTO, CATCH_UP, ON_CONNECT }
 
 /** Why a send attempt stopped before completing. */
 enum class SendFailure { NO_FIX, NOT_READY, WRITE_REJECTED, WRITE_TIMEOUT, WAKE_TIMEOUT }
@@ -67,9 +67,14 @@ class SendCoordinator(
     /**
      * The link became ready; decides what to send now. A pending manual wake wins,
      * then a due automatic send with wake-in-sleep on, then a catch-up for an
-     * interval that elapsed while disconnected. Null when nothing is due.
+     * interval that elapsed while disconnected, then an optional send on every
+     * connect. Null when nothing is due.
      */
-    fun onLinkReady(autoSendDue: Boolean, autoWakeEnabled: Boolean): SendReason? {
+    fun onLinkReady(
+        autoSendDue: Boolean,
+        autoWakeEnabled: Boolean,
+        sendOnConnect: Boolean = false,
+    ): SendReason? {
         when (state) {
             is SendState.AwaitingFix,
             is SendState.Writing -> return null
@@ -81,6 +86,10 @@ class SendCoordinator(
             // Catch up only a send that was actually missed: a reconnect before the
             // next send is due must not push an extra payload.
             autoSendDue && !sentRecently() -> SendReason.CATCH_UP
+            // A send-on-connect only fires while the next send is not yet due, so it
+            // never duplicates a catch-up. The minimum-age check keeps a flapping link
+            // from pushing a payload on every quick reconnect.
+            sendOnConnect && !sentRecently() -> SendReason.ON_CONNECT
             else -> null
         } ?: return null
         state = SendState.AwaitingFix(reason)

@@ -220,4 +220,63 @@ class SendCoordinatorTest {
         assertEquals(0L, coordinator.lastSentAtMillis)
         assertFalse(coordinator.sentRecently())
     }
+
+    @Test
+    fun sendOnConnectFiresWhenNothingElseIsDue() {
+        assertEquals(
+            SendReason.ON_CONNECT,
+            coordinator.onLinkReady(
+                autoSendDue = false,
+                autoWakeEnabled = false,
+                sendOnConnect = true
+            )
+        )
+        assertEquals(SendState.AwaitingFix(SendReason.ON_CONNECT), coordinator.state)
+    }
+
+    @Test
+    fun onLinkReadyDoesNotSendOnConnectUnlessAsked() {
+        assertNull(coordinator.onLinkReady(autoSendDue = false, autoWakeEnabled = false))
+    }
+
+    @Test
+    fun sendOnConnectWaitsForTheMinimumAge() {
+        nowMillis = 1_000L
+        coordinator.beginSend(SendReason.AUTO)
+        coordinator.beginWrite()
+        coordinator.onWriteQueued()
+        coordinator.onWriteSucceeded()
+
+        val justSent = SendCoordinator.CATCH_UP_MIN_AGE_MS - 1
+        nowMillis = 1_000L + justSent
+        assertNull(
+            coordinator.onLinkReady(
+                autoSendDue = false,
+                autoWakeEnabled = false,
+                sendOnConnect = true
+            )
+        )
+
+        nowMillis = 1_000L + SendCoordinator.CATCH_UP_MIN_AGE_MS
+        assertEquals(
+            SendReason.ON_CONNECT,
+            coordinator.onLinkReady(
+                autoSendDue = false,
+                autoWakeEnabled = false,
+                sendOnConnect = true
+            )
+        )
+    }
+
+    @Test
+    fun aDueSendWinsOverSendOnConnect() {
+        assertEquals(
+            SendReason.CATCH_UP,
+            coordinator.onLinkReady(
+                autoSendDue = true,
+                autoWakeEnabled = false,
+                sendOnConnect = true
+            )
+        )
+    }
 }
