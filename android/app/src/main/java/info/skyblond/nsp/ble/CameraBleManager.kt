@@ -180,7 +180,11 @@ class CameraBleManager(
     override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
         Log.d(TAG, "onConnectionStateChange status=$status newState=$newState")
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            emitError("Connection state change error: status=$status")
+            emitError(
+                "Connection state change error: status=$status",
+                gattStatus = status,
+                connectionStateChange = true,
+            )
         }
         when (newState) {
             BluetoothProfile.STATE_CONNECTED -> {
@@ -208,7 +212,7 @@ class CameraBleManager(
         if (status == BluetoothGatt.GATT_SUCCESS) {
             listener.onEvent(BleEvent.MtuChanged(mtu))
         } else {
-            emitError("MTU request failed: status=$status")
+            emitError("MTU request failed: status=$status", gattStatus = status)
         }
         gatt.discoverServices()
     }
@@ -218,7 +222,7 @@ class CameraBleManager(
         if (status == BluetoothGatt.GATT_SUCCESS) {
             listener.onEvent(BleEvent.ServicesDiscovered)
         } else {
-            emitError("Service discovery failed: status=$status")
+            emitError("Service discovery failed: status=$status", gattStatus = status)
         }
     }
 
@@ -229,7 +233,7 @@ class CameraBleManager(
     ) {
         Log.d(TAG, "onDescriptorWrite descriptor=${descriptor.uuid} status=$status step=$subscriptionStep")
         if (status != BluetoothGatt.GATT_SUCCESS) {
-            emitError("Descriptor write failed: status=$status")
+            emitError("Descriptor write failed: status=$status", gattStatus = status)
             return
         }
         when (subscriptionStep) {
@@ -393,8 +397,12 @@ class CameraBleManager(
         return gatt.writeCharacteristic(characteristic)
     }
 
-    private fun emitError(message: String) {
-        listener.onEvent(BleEvent.Error(message))
+    private fun emitError(
+        message: String,
+        gattStatus: Int? = null,
+        connectionStateChange: Boolean = false,
+    ) {
+        listener.onEvent(BleEvent.Error(message, gattStatus, connectionStateChange))
     }
 
     companion object {

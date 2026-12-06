@@ -13,5 +13,14 @@ sealed class BleEvent {
     data class PairIndication(val data: ByteArray) : BleEvent()
     data class Not1Notification(val data: ByteArray) : BleEvent()
     data class WriteDone(val uuid: UUID, val status: Int) : BleEvent()
-    data class Error(val message: String) : BleEvent()
+    /**
+     * [gattStatus] is the structured GATT status when the platform provided one.
+     * [connectionStateChange] marks a failed connect/disconnect callback, which is
+     * the only error that may be resolved by adopting the advertised device ID.
+     */
+    data class Error(
+        val message: String,
+        val gattStatus: Int? = null,
+        val connectionStateChange: Boolean = false,
+    ) : BleEvent()
 }

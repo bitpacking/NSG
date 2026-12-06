@@ -702,7 +702,8 @@ class ConnectionController(
                 is BleEvent.Not1Notification -> handleNot1Notification(event.data)
                 is BleEvent.WriteDone -> handleWriteDone(event.uuid, event.status)
                 is BleEvent.Disconnected -> handleDisconnected()
-                is BleEvent.Error -> handleBleError(event.message)
+                is BleEvent.Error ->
+                    handleBleError(event.message, event.gattStatus, event.connectionStateChange)
             }
         }
     }
@@ -787,7 +788,11 @@ class ConnectionController(
         host.onSessionDisconnected()
     }
 
-    private fun handleBleError(message: String) {
+    private fun handleBleError(
+        message: String,
+        gattStatus: Int?,
+        connectionStateChange: Boolean,
+    ) {
         Log.e(TAG, "onEvent: Error $message")
         if (bonding.isAwaitingBond) {
             Log.d(TAG, "Ignoring BLE error while waiting for classic bond: $message")
@@ -800,13 +805,17 @@ class ConnectionController(
             return
         }
         if (session.intent is ConnectIntent.Reconnect) {
-            handleReconnectGattError(message)
+            handleReconnectGattError(message, gattStatus, connectionStateChange)
         } else {
-            reportBleError(message)
+            reportBleError(message, connectionStateChange)
         }
     }
 
-    private fun handleReconnectGattError(message: String) {
+    private fun handleReconnectGattError(
+        message: String,
+        gattStatus: Int?,
+        connectionStateChange: Boolean,
+    ) {
         val camera = session.savedCamera
         val previous = session.state
         val wasEstablished = previous is ConnectionState.Ready ||
@@ -814,9 +823,9 @@ class ConnectionController(
         val canRetry = camera != null && !session.disconnectRequested &&
             !autoExtractFlow.isActive
         val action = session.onGattError(
-            status = gattStatusOf(message),
+            status = gattStatus,
             wasEstablished = wasEstablished && canRetry,
-            canAdoptBroadcastId = message.contains("Connection state change") && camera != null
+            canAdoptBroadcastId = connectionStateChange && canRetry
         )
         when {
             action == ErrorAction.ADOPT_BROADCAST_ID -> {
@@ -851,21 +860,17 @@ class ConnectionController(
                 host.log(context.getString(R.string.log_connection_dropped_waking))
                 scheduleReconnectAfterDisconnect(camera!!)
             }
-            else -> reportBleError(message)
+            else -> reportBleError(message, connectionStateChange)
         }
     }
 
-    private fun reportBleError(message: String) {
+    private fun reportBleError(message: String, connectionStateChange: Boolean) {
         session.showError(context.getString(R.string.error_ble_generic, message))
         host.log(context.getString(R.string.log_bluetooth_error, message))
-        if (message.contains("Connection state change")) {
+        if (connectionStateChange) {
             host.log(context.getString(R.string.log_cannot_connect_hint))
         }
     }
-
-    /** Extracts the GATT status from a "Connection state change error: status=N" message. */
-    private fun gattStatusOf(message: String): Int? =
-        Regex("status=(\\d+)").find(message)?.groupValues?.get(1)?.toIntOrNull()
 
     private fun connectCurrentDevice(knock: Boolean = false) {
         val device = currentDevice ?: run {
